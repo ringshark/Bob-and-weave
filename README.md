@@ -20,6 +20,13 @@ Or skip Godot: `BobAndWeave-windows.zip` holds a ready-made `BobAndWeave.exe`.
 Unzip it and double-click. Windows may warn that it doesn't know the app;
 choose **More info > Run anyway**.
 
+## Play it on your iPhone
+
+Open https://ringshark.github.io/bob-and-weave/ in Safari and turn the phone
+sideways. That page is the web build in the `docs` folder. To update it after
+changing the game: in Godot, **Project > Export**, pick **Web**, click
+**Export Project** (it saves into `docs`), then commit and push.
+
 ## Controls
 
 | Action | Keyboard | iPhone (hold it sideways) |
