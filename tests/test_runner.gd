@@ -1,0 +1,205 @@
+extends Node
+## Automatic checks, run from the command line (not needed to play).
+## Example: godot --path . -- --mode=bag --test=punch --quit=8
+
+var main
+var _t := 0.0
+var _shots: Array = []
+var _shot_dir := "/tmp"
+var _quit := 30.0
+var _test := ""
+var _log_every := 5.0
+var _next_log := 0.0
+var _events := []
+var _min_pelvis := 99.0
+var _max_speed := 0.0
+var _bag_hits := []
+var _zone_counts := {}
+var _dmg := []
+var _max_daze := {}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var o: Dictionary = main.options
+	_test = o.get("test", "")
+	_quit = float(o.get("quit", "30"))
+	_shot_dir = o.get("shotdir", "/tmp")
+	if o.has("shots"):
+		for s in o["shots"].split(","):
+			_shots.append(float(s))
+	_log_every = float(o.get("logevery", "5"))
+	await get_tree().process_frame
+	if main.red:
+		main.red.knocked_down.connect(func(): _events.append("%.1f red down" % _t))
+		main.red.got_up.connect(func(): _events.append("%.1f red up" % _t))
+	if main.blue:
+		main.blue.knocked_down.connect(func(): _events.append("%.1f blue down" % _t))
+		main.blue.got_up.connect(func(): _events.append("%.1f blue up" % _t))
+	if main.bag:
+		main.bag.got_hit.connect(func(info): _bag_hits.append("%.2f %s dmg=%.1f speed=%.2f" % [_t, "jab" if info.hand == 0 else "cross", info.damage, info.speed]))
+	for b in [main.red, main.blue]:
+		if b:
+			b.got_hit.connect(func(info): var key: String = "%s>%s:%s" % ["jab" if info.hand == 0 else "cross", "head" if info.attacker._arm_target[info.hand] == 0 else "body", info.body.name]; _zone_counts[key] = _zone_counts.get(key, 0) + 1; _dmg.append(info.damage))
+	if main.fight:
+		main.fight.finished.connect(func(r): _events.append("%.1f finished %s" % [_t, r]))
+
+
+func _physics_process(delta: float) -> void:
+	_t += delta
+	for b in [main.red, main.blue]:
+		if b == null:
+			continue
+		for p: RigidBody3D in b.parts.values():
+			var v := p.linear_velocity.length()
+			_max_speed = maxf(_max_speed, v)
+			if not p.global_position.is_finite():
+				print("NaN position!")
+				get_tree().quit(2)
+		_max_daze[b.display_name] = maxf(_max_daze.get(b.display_name, 0.0), b.daze)
+		if not b.is_down:
+			_min_pelvis = minf(_min_pelvis, b.get_center().y) if _t > 1.5 else _min_pelvis
+	if _test == "punch":
+		_punch_script()
+	if _test == "kd" and not _done.has("kd") and _t > 4.0:
+		_done["kd"] = true
+		main.blue.daze = 95.0
+		main.blue.head_damage = float(main.options.get("hd", "0"))
+		main.blue.receive_hit({"attacker": main.red, "hand": 1, "zone": "head", "raw": 12.0, "dir": Vector3(0, 0, -1), "body": main.blue.parts["head"], "point": main.blue.get_head_position(), "speed": 6.0})
+	if _test == "touch":
+		_touch_script()
+	if _test == "spar":
+		# red walks to range and jabs/crosses at the head of an idle blue.
+		var d: float = (main.blue.get_center() - main.red.get_center()).length()
+		main.red.move_input = Vector2(0, clampf((d - float(main.options.get("range", "0.8"))) * 3.0, -1, 1))
+		if int(_t * 120) % 90 == 0 and _t > 3.0:
+			main.red.throw_punch(int(_t * 120) / 90 % 2, int(main.options.get("tgt", "0")))
+	if _test == "pd" and int(_t * 120) % 30 == 0:
+		var errs: Dictionary = main.red.debug_pose_errors()
+		var line := "%.2f" % _t
+		for k in errs:
+			line += " %s=%d" % [k.replace("upper_arm", "ua").replace("forearm", "fa"), int(errs[k])]
+		print(line)
+
+	if _t >= _next_log:
+		_next_log += _log_every
+		_log()
+	if not _shots.is_empty() and _t >= _shots[0]:
+		var at: float = _shots.pop_front()
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		img.save_png("%s/shot_%05.1f.png" % [_shot_dir, at])
+	if _t >= _quit:
+		_summary()
+		get_tree().quit()
+
+
+var _done := {}
+func _punch_script() -> void:
+	var steps := [[2.5, 0, 0], [3.5, 1, 0], [4.5, 0, 1], [5.5, 1, 1], [6.5, 0, 0], [6.7, 1, 0]]
+	for i in steps.size():
+		if not _done.has(i) and _t >= steps[i][0]:
+			_done[i] = true
+			if i == 0:
+				_print_pose("guard (idle)")
+			main.red.throw_punch(steps[i][1], steps[i][2])
+			get_tree().create_timer(0.14).timeout.connect(func(): _print_extended(steps[i][1]))
+
+
+func _print_extended(hand: int) -> void:
+	var b: Boxer = main.red
+	var g := b.get_glove_position(hand)
+	var local := b.get_facing_basis().inverse() * (g - b.get_center())
+	print("  extended hand %d glove local=%s peak_speed=%.2f" % [hand, str(local.snapped(Vector3.ONE * 0.01)), b.last_glove_peak_speed(hand)])
+
+
+func _print_pose(label: String) -> void:
+	var b: Boxer = main.red
+	print("POSE ", label)
+	var errs: Dictionary = b.debug_pose_errors()
+	for k in errs:
+		print("  %-12s err %.1f deg" % [k, errs[k]])
+	var inv := b.get_facing_basis().inverse()
+	for hand in 2:
+		print("  glove %d local %s" % [hand, str((inv * (b.get_glove_position(hand) - b.get_center())).snapped(Vector3.ONE * 0.01))])
+	print("  head local %s" % str((inv * (b.get_head_position() - b.get_center())).snapped(Vector3.ONE * 0.01)))
+	var lowest := 99.0
+	for n in ["shin_l", "shin_r"]:
+		var sh: RigidBody3D = b.parts[n]
+		lowest = minf(lowest, (sh.global_transform * Vector3(0, -0.29, -0.05)).y)
+	print("  pelvis y %.3f  lowest foot y %.3f" % [b.get_center().y, lowest])
+
+
+func _log() -> void:
+	var line := "t=%.1f" % _t
+	for b in [main.red, main.blue]:
+		if b == null:
+			continue
+		line += " | %s pos=%s st=%d/%d daze=%d hd=%d pts=%d thrown=%d landed=%d kd=%d%s" % [
+			b.display_name, str(Vector2(b.get_center().x, b.get_center().z).snapped(Vector2.ONE * 0.01)), int(b.stamina), int(b.stamina_long),
+			int(b.daze), int(b.head_damage), int(b.points), b.punches_thrown, b.punches_landed, b.knockdowns, " DOWN" if b.is_down else ""]
+	if main.red and main.blue:
+		if main.fight:
+			line += " | state=%d" % main.fight.state
+		line += " | dist=%.2f" % Vector2(main.red.get_center().x - main.blue.get_center().x, main.red.get_center().z - main.blue.get_center().z).length()
+	print(line)
+
+
+func _summary() -> void:
+	print("SUMMARY t=%.1f min_pelvis_standing=%.3f max_part_speed=%.2f" % [_t, _min_pelvis, _max_speed])
+	for e in _events:
+		print("  event ", e)
+	print("  max daze ", _max_daze)
+	print("  zones ", _zone_counts)
+	var heads := 0
+	for k in _zone_counts:
+		if k.ends_with(":head"):
+			heads += _zone_counts[k]
+	print("  clean head contacts ", heads)
+	if not _dmg.is_empty():
+		_dmg.sort()
+		print("  damage per hit: min %.1f median %.1f max %.1f" % [_dmg[0], _dmg[_dmg.size() / 2], _dmg[-1]])
+	for h in _bag_hits:
+		print("  bag ", h)
+	if main.fight:
+		print("  fight state=%d result=%s" % [main.fight.state, main.fight.result])
+
+
+func _touch(idx: int, pos: Vector2, pressed: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = idx
+	e.position = pos
+	e.pressed = pressed
+	Input.parse_input_event(e)
+
+
+func _drag(idx: int, pos: Vector2) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = idx
+	e.position = pos
+	Input.parse_input_event(e)
+
+
+func _touch_script() -> void:
+	var v: Vector2 = get_viewport().get_visible_rect().size
+	var b: Boxer = main.red
+	var steps := {
+		3.0: func(): _touch(0, Vector2(v.x * 0.2, v.y * 0.7), true),
+		3.05: func(): _drag(0, Vector2(v.x * 0.2, v.y * 0.7 - 80)),
+		3.5: func(): print("touch: move_input=%s (want forward)" % str(b.move_input)),
+		3.6: func(): _touch(0, Vector2(v.x * 0.2, v.y * 0.7 - 80), false),
+		4.0: func(): _touch(1, Vector2(v.x * 0.6, v.y * 0.3), true),
+		4.08: func(): _touch(1, Vector2(v.x * 0.6, v.y * 0.3), false),
+		4.1: func(): print("touch: tap inner-high -> thrown=%d, punching=%s left_extending=%s" % [b.punches_thrown, b.is_punching(), b.arm_is_extending(0)]),
+		4.6: func(): _touch(1, Vector2(v.x * 0.9, v.y * 0.8), true),
+		4.68: func(): _touch(1, Vector2(v.x * 0.9, v.y * 0.8), false),
+		4.7: func(): print("touch: tap outer-low -> thrown=%d right_extending=%s target=%d" % [b.punches_thrown, b.arm_is_extending(1), b._arm_target[1]]),
+		5.5: func(): _touch(2, Vector2(v.x * 0.8, v.y * 0.5), true),
+		6.0: func(): print("touch: holding right thumb -> covering=%s" % b.is_covering),
+		6.1: func(): _touch(2, Vector2(v.x * 0.8, v.y * 0.5), false),
+		6.3: func(): print("touch: released -> covering=%s thrown=%d (no punch on release)" % [b.is_covering, b.punches_thrown]),
+	}
+	for k in steps:
+		if not _done.has(k) and _t >= k:
+			_done[k] = true
+			steps[k].call()

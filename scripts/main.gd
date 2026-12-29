@@ -1,0 +1,201 @@
+extends Node3D
+## Sets up the game: the ring, the boxers, the camera and the menu.
+## Modes: "menu" (two computer boxers spar behind the menu), "fight" (you vs
+## the computer, one round) and "bag" (practise on the heavy bag).
+
+static var mode := ""
+
+var options := {}
+var ring: Ring
+var fx: HitFx
+var hud: Hud
+var touch: TouchControls
+var rig: CameraRig
+var red: Boxer
+var blue: Boxer
+var bag: HeavyBag
+var fight: Fight
+var _game_time := 0.0
+
+
+func _ready() -> void:
+	_read_options()
+	if mode == "":
+		mode = options.get("mode", "menu")
+	if options.has("seed"):
+		seed(int(options["seed"]))
+	ring = Ring.new()
+	add_child(ring)
+	fx = HitFx.new()
+	fx.enabled_freeze = options.get("fx", "1") != "0"
+	add_child(fx)
+	match mode:
+		"fight":
+			_start_fight(not options.has("autoplay"))
+		"bag":
+			_start_bag()
+		_:
+			_start_menu()
+	if options.has("test"):
+		var runner = load("res://tests/test_runner.gd").new()
+		runner.main = self
+		add_child(runner)
+
+
+func _read_options() -> void:
+	for a in OS.get_cmdline_user_args():
+		var kv := a.trim_prefix("--").split("=", true, 1)
+		options[kv[0]] = kv[1] if kv.size() > 1 else "1"
+
+
+static func go(new_mode: String, tree: SceneTree) -> void:
+	mode = new_mode
+	Engine.time_scale = 1.0
+	tree.reload_current_scene()
+
+
+func _make_boxer(team: int, pos: Vector3, face: Vector3, trunks: Color, gloves: Color, skin: Color, label: String) -> Boxer:
+	var b := Boxer.new()
+	b.team = team
+	b.display_name = label
+	b.trunks_color = trunks
+	b.glove_color = gloves
+	b.skin_color = skin
+	add_child(b)
+	b.setup(pos, face)
+	return b
+
+
+func _spawn_pair() -> void:
+	red = _make_boxer(0, Vector3(0, 0, 1.1), Vector3(0, 0, -1), Color(0.12, 0.22, 0.7), Color(0.12, 0.2, 0.75), Color(0.78, 0.58, 0.44), "You")
+	blue = _make_boxer(1, Vector3(0, 0, -1.1), Vector3(0, 0, 1), Color(0.7, 0.1, 0.1), Color(0.8, 0.08, 0.08), Color(0.45, 0.31, 0.22), "CPU")
+	red.opponent = blue
+	blue.opponent = red
+
+
+func _add_hud_and_camera(target: Node3D) -> void:
+	rig = CameraRig.new()
+	add_child(rig)
+	rig.setup(red, target)
+	if options.has("sidecam"):
+		rig.view = CameraRig.View.SIDE
+	hud = Hud.new()
+	add_child(hud)
+	hud.menu_pressed.connect(func(): Main_go("menu"))
+	touch = TouchControls.new()
+	hud.add_child(touch)
+
+
+func Main_go(m: String) -> void:
+	go(m, get_tree())
+
+
+func _start_fight(human: bool) -> void:
+	_spawn_pair()
+	_add_hud_and_camera(blue)
+	if human:
+		var pc := PlayerController.new()
+		add_child(pc)
+		pc.setup(red, touch)
+		hud.hint.text = _controls_hint()
+		get_tree().create_timer(6.0).timeout.connect(func():
+			if hud and hud.hint.text == _controls_hint():
+				hud.hint.text = "")
+	elif not options.has("redidle"):
+		var ai_red := AiBoxer.new()
+		add_child(ai_red)
+		ai_red.setup(red, blue, 0.6)
+	if not options.has("blueidle"):
+		var ai := AiBoxer.new()
+		add_child(ai)
+		ai.setup(blue, red, float(options.get("skill", "0.5")))
+	fight = Fight.new()
+	fight.rounds = int(options.get("rounds", "1"))
+	fight.round_length = float(options.get("roundlen", "60"))
+	fight.red_is_human = human
+	add_child(fight)
+	fight.setup(red, blue, hud, rig)
+
+
+func _start_bag() -> void:
+	bag = HeavyBag.new()
+	add_child(bag)
+	bag.setup(Vector3.ZERO)
+	red = _make_boxer(0, Vector3(0, 0, 0.78), Vector3.ZERO, Color(0.12, 0.22, 0.7), Color(0.12, 0.2, 0.75), Color(0.78, 0.58, 0.44), "You")
+	red.opponent = bag
+	_add_hud_and_camera(bag)
+	hud.them_bars.visible = false
+	hud.clock_label.text = "Heavy bag"
+	hud.hint.text = _controls_hint()
+	var pc := PlayerController.new()
+	add_child(pc)
+	pc.setup(red, touch)
+	bag.got_hit.connect(func(info):
+		hud.show_popup("%d" % int(info.damage) if info.damage >= 1.0 else "too soft")
+		fx.impact(clampf(info.damage / 28.0, 0.0, 1.0), true)
+		rig.shake(0.05 + info.damage / 120.0))
+
+
+func _controls_hint() -> String:
+	if DisplayServer.is_touchscreen_available():
+		return "Left thumb: move.  Tap right side: punch (inner = jab, outer = cross, high = head, low = body).  Hold right thumb: cover up."
+	return "WASD: move.  J: jab.  K: cross.  Shift + J/K: to the body.  Hold Space: cover up."
+
+
+func _start_menu() -> void:
+	_spawn_pair()
+	for pair in [[red, blue], [blue, red]]:
+		var ai := AiBoxer.new()
+		add_child(ai)
+		ai.setup(pair[0], pair[1], 0.5)
+	rig = CameraRig.new()
+	add_child(rig)
+	rig.setup(red, blue)
+	rig.view = CameraRig.View.OVERVIEW
+	fx.enabled_freeze = false
+
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var box := VBoxContainer.new()
+	box.anchor_left = 0.0
+	box.anchor_right = 0.0
+	box.anchor_top = 0.5
+	box.anchor_bottom = 0.5
+	box.offset_left = 40
+	box.offset_right = 500
+	box.offset_top = -190
+	box.offset_bottom = 190
+	box.add_theme_constant_override("separation", 18)
+	layer.add_child(box)
+	var title := Label.new()
+	title.text = "BOB AND WEAVE"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 56)
+	title.add_theme_color_override("font_outline_color", Color.BLACK)
+	title.add_theme_constant_override("outline_size", 10)
+	box.add_child(title)
+	var sub := Label.new()
+	sub.text = "first playable round"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 20)
+	sub.modulate = Color(1, 1, 1, 0.7)
+	box.add_child(sub)
+	for item in [["Fight (1 round vs CPU)", "fight"], ["Heavy bag practice", "bag"]]:
+		var b := Button.new()
+		b.text = item[0]
+		b.custom_minimum_size = Vector2(440, 86)
+		b.add_theme_font_size_override("font_size", 30)
+		b.pressed.connect(Main_go.bind(item[1]))
+		box.add_child(b)
+	var help := Label.new()
+	help.text = _controls_hint()
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	help.add_theme_font_size_override("font_size", 17)
+	help.add_theme_color_override("font_outline_color", Color.BLACK)
+	help.add_theme_constant_override("outline_size", 6)
+	box.add_child(help)
+
+
+func _physics_process(delta: float) -> void:
+	_game_time += delta
