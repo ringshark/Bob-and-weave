@@ -541,7 +541,7 @@ func _drive_root(delta: float, pose: Dictionary) -> void:
 
 	# Keep the hips upright and turned toward the opponent.
 	var target_basis: Basis = _facing * Poses.basis_from(pose["pelvis"])
-	_turn_toward(pelvis, null, target_basis, 8.0, 10.0 * support, 8.0, delta)
+	_turn_toward(pelvis, null, target_basis, 12.0, 45.0 * support, 10.0, delta)
 
 
 func _support_strength() -> float:
@@ -565,29 +565,33 @@ func _keep_inside_ring(p: Vector3, want: Vector3) -> Vector3:
 func _drive_joints(pose: Dictionary, delta: float) -> void:
 	for b in _bones:
 		var group: String = b.group
-		var omega := 14.0          # how quickly the part swings to its pose
-		var grip := 28.0           # how firmly it holds there (higher = stiffer)
-		var max_speed := 14.0      # fastest it may swing (radians per second)
+		var omega := 20.0          # how quickly the part swings to its pose
+		var grip := 70.0           # how firmly it holds there (higher = stiffer)
+		var max_speed := 20.0      # fastest it may swing (radians per second)
 		var mult := _strength
 		match group:
 			"torso":
-				omega = 12.0
-				grip = 30.0
+				omega = 18.0
+				grip = 80.0
 			"head":
-				omega = 12.0
-				grip = 18.0        # a bit loose, so punches snap the head back
+				omega = 18.0
+				grip = 55.0        # a touch looser, so big punches still snap the head
 			"legs":
-				omega = 14.0
-				grip = 30.0
+				omega = 20.0
+				grip = 80.0
 				mult *= _support_strength() if not is_down else 1.0
 			"arm_l", "arm_r":
 				var hand := Hand.LEFT if group == "arm_l" else Hand.RIGHT
-				omega = 16.0
-				grip = 30.0
+				omega = 22.0
+				grip = 70.0
 				if _arm_phase[hand] == ArmPhase.EXTEND:
-					omega = 50.0
-					grip = 80.0
-					max_speed = (26.0 if hand == Hand.LEFT else 32.0) * power * lerpf(0.7, 1.0, stamina / 100.0) * hand_speed
+					omega = 55.0
+					grip = 160.0 if b.name.begins_with("forearm") else 110.0
+					max_speed = (28.0 if hand == Hand.LEFT else 34.0) * power * lerpf(0.7, 1.0, stamina / 100.0) * hand_speed
+				elif _arm_phase[hand] == ArmPhase.RETRACT:
+					omega = 30.0
+					grip = 90.0
+					max_speed = 26.0
 				elif is_covering:
 					# A guard held too long sags: the springs tire.
 					mult *= maxf(0.45, 1.0 - cover_time * 0.07)
@@ -654,9 +658,14 @@ func _on_glove_touch(other: Node, hand: int) -> void:
 	var rel_v: Vector3 = _glove_vel[hand] - other_vel
 	var speed := rel_v.length()
 	var raw := maxf(speed - DAMAGE_SPEED_FLOOR, 0.0) * DAMAGE_PER_SPEED * power
+	# Once the glove meets something, the punch is over: snap the hand back
+	# instead of letting the arm fold up against what it hit.
+	_arm_hit_done[hand] = true
+	if _arm_phase[hand] == ArmPhase.EXTEND:
+		_arm_phase[hand] = ArmPhase.RETRACT
+		_arm_time[hand] = 0.0
 	if raw <= 0.0:
 		return
-	_arm_hit_done[hand] = true
 	var info := {
 		"attacker": self, "hand": hand, "zone": zone, "speed": speed,
 		"raw": raw, "dir": rel_v.normalized(), "body": other,
@@ -699,7 +708,7 @@ func receive_hit(info: Dictionary) -> void:
 		return
 	var body: RigidBody3D = info.body
 	# The punch pushes the part it hit: heads snap back, bodies fold.
-	var push := clampf(raw, 0.0, 40.0) * 0.12 + 0.6
+	var push := clampf(raw, 0.0, 40.0) * 0.09 + 0.4
 	body.apply_impulse(info.dir * push, info.point - body.global_position)
 	match zone:
 		"head":

@@ -17,6 +17,10 @@ var _bag_hits := []
 var _zone_counts := {}
 var _dmg := []
 var _max_daze := {}
+var _err_sum := 0.0
+var _part_err := {}
+var _err_n := 0
+var _head_wobble := 0.0
 
 
 func _ready() -> void:
@@ -59,6 +63,14 @@ func _physics_process(delta: float) -> void:
 		_max_daze[b.display_name] = maxf(_max_daze.get(b.display_name, 0.0), b.daze)
 		if not b.is_down:
 			_min_pelvis = minf(_min_pelvis, b.get_center().y) if _t > 1.5 else _min_pelvis
+	if main.red and not main.red.is_down and _t > 2.0:
+		var errs: Dictionary = main.red.debug_pose_errors()
+		for k in errs:
+			_part_err[k] = _part_err.get(k, 0.0) + errs[k]
+			if k != "pw" and k != "pelvis" and not k.begins_with("upper_arm") and not k.begins_with("forearm"):
+				_err_sum += errs[k]
+				_err_n += 1
+		_head_wobble += main.red.parts["head"].angular_velocity.length() * delta
 	if _test == "punch":
 		_punch_script()
 	if _test == "kd" and not _done.has("kd") and _t > 4.0:
@@ -149,6 +161,11 @@ func _summary() -> void:
 	print("SUMMARY t=%.1f min_pelvis_standing=%.3f max_part_speed=%.2f" % [_t, _min_pelvis, _max_speed])
 	for e in _events:
 		print("  event ", e)
+	print("  NOODLE mean body pose error %.1f deg, head spin %.1f rad total" % [_err_sum / maxf(_err_n, 1), _head_wobble])
+	var pe := ""
+	for k in _part_err:
+		pe += "%s=%.1f " % [k, _part_err[k] / maxf(_err_n / 8.0, 1.0)]
+	print("  per part ", pe)
 	print("  max daze ", _max_daze)
 	print("  zones ", _zone_counts)
 	var heads := 0
