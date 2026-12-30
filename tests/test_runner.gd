@@ -100,7 +100,7 @@ func _physics_process(delta: float) -> void:
 		var at: float = _shots.pop_front()
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
-		img.save_png("%s/shot_%05.1f.png" % [_shot_dir, at])
+		img.save_png("%s/shot_%06.2f.png" % [_shot_dir, at])
 	if _t >= _quit:
 		_summary()
 		get_tree().quit()
@@ -200,21 +200,27 @@ func _drag(idx: int, pos: Vector2) -> void:
 func _touch_script() -> void:
 	var v: Vector2 = get_viewport().get_visible_rect().size
 	var b: Boxer = main.red
+	var tc: TouchControls = main.touch
+	var pad: Vector2 = tc._cover_pad_center()
 	var steps := {
 		3.0: func(): _touch(0, Vector2(v.x * 0.2, v.y * 0.7), true),
-		3.05: func(): _drag(0, Vector2(v.x * 0.2, v.y * 0.7 - 80)),
-		3.5: func(): print("touch: move_input=%s (want forward)" % str(b.move_input)),
-		3.6: func(): _touch(0, Vector2(v.x * 0.2, v.y * 0.7 - 80), false),
-		4.0: func(): _touch(1, Vector2(v.x * 0.6, v.y * 0.3), true),
-		4.08: func(): _touch(1, Vector2(v.x * 0.6, v.y * 0.3), false),
-		4.1: func(): print("touch: tap inner-high -> thrown=%d, punching=%s left_extending=%s" % [b.punches_thrown, b.is_punching(), b.arm_is_extending(0)]),
-		4.6: func(): _touch(1, Vector2(v.x * 0.9, v.y * 0.8), true),
-		4.68: func(): _touch(1, Vector2(v.x * 0.9, v.y * 0.8), false),
-		4.7: func(): print("touch: tap outer-low -> thrown=%d right_extending=%s target=%d" % [b.punches_thrown, b.arm_is_extending(1), b._arm_target[1]]),
-		5.5: func(): _touch(2, Vector2(v.x * 0.8, v.y * 0.5), true),
-		6.0: func(): print("touch: holding right thumb -> covering=%s" % b.is_covering),
-		6.1: func(): _touch(2, Vector2(v.x * 0.8, v.y * 0.5), false),
-		6.3: func(): print("touch: released -> covering=%s thrown=%d (no punch on release)" % [b.is_covering, b.punches_thrown]),
+		3.05: func(): _drag(0, Vector2(v.x * 0.2, v.y * 0.7 - 60)),
+		3.3: func(): print("touch: stick up -> move_input=%s (want forward)" % str(b.move_input)),
+		3.35: func(): _drag(0, Vector2(v.x * 0.2, v.y * 0.7 + 260)),
+		3.4: func(): _drag(0, Vector2(v.x * 0.2, v.y * 0.7 + 250)),
+		3.6: func(): print("touch: thumb dragged far down then back a bit -> move_input=%s (want backward, stick followed)" % str(b.move_input)),
+		3.7: func(): _touch(0, Vector2(v.x * 0.2, v.y * 0.7 + 220), false),
+		3.75: func(): print("touch: released -> move_input=%s" % str(b.move_input)),
+		4.0: func(): _touch(1, Vector2(v.x * 0.65, v.y * 0.3), true),
+		4.03: func(): print("touch: press inner-high -> left extending=%s target=%d (fires on touch)" % [b.arm_is_extending(0), b._arm_target[0]]),
+		4.05: func(): _touch(1, Vector2(v.x * 0.65, v.y * 0.3), false),
+		4.6: func(): _touch(1, Vector2(v.x * 0.92, v.y * 0.8), true),
+		4.61: func(): print("touch: press outer-low -> right extending=%s target=%d" % [b.arm_is_extending(1), b._arm_target[1]]),
+		4.65: func(): _touch(1, Vector2(v.x * 0.92, v.y * 0.8), false),
+		5.5: func(): _touch(2, pad, true),
+		5.8: func(): print("touch: holding cover pad -> covering=%s thrown=%d" % [b.is_covering, b.punches_thrown]),
+		5.9: func(): _touch(2, pad, false),
+		6.0: func(): print("touch: let go of cover -> covering=%s" % b.is_covering),
 	}
 	for k in steps:
 		if not _done.has(k) and _t >= k:

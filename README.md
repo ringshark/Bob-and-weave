@@ -32,10 +32,10 @@ changing the game: in Godot, **Project > Export**, pick **Web**, click
 | Action | Keyboard | iPhone (hold it sideways) |
 |---|---|---|
 | Step in, out, circle | W A S D or arrows | Drag your left thumb on the left side |
-| Jab (left hand) | J | Tap the inner half of the right side |
-| Cross (right hand) | K | Tap the outer edge of the right side |
+| Jab (left hand) | J | Touch the inner half of the right side (it fires the moment you touch) |
+| Cross (right hand) | K | Touch the outer half of the right side |
 | To the body | hold Shift with J or K | Tap low instead of high |
-| Cover up | hold Space | Hold your right thumb still |
+| Cover up | hold Space | Hold the COVER pad at the bottom middle |
 | Help him up when down | any key | Tap fast |
 
 ## What's in it

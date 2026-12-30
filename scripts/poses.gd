@@ -69,6 +69,13 @@ static func apply(pose: Dictionary, extra: Dictionary) -> void:
 		pose[k] = extra[k]
 
 
+## A pose entry is either angles in degrees or a ready-made rotation (Basis).
+static func to_basis(v) -> Basis:
+	if v is Basis:
+		return v
+	return basis_from(v)
+
+
 static func basis_from(deg: Vector3) -> Basis:
 	return Basis.from_euler(Vector3(deg_to_rad(deg.x), deg_to_rad(deg.y), deg_to_rad(deg.z)))
 

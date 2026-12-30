@@ -1,19 +1,23 @@
 class_name TouchControls
 extends Control
-## Two-thumb controls for iPhone.
-##   Left thumb: drag anywhere on the left side to step and circle.
-##   Right thumb: tap the right side to punch. Tap the inner half for a jab
-##   (left hand), the outer half for a cross (right hand). Tap high for the
-##   head, low for the body. Hold your right thumb still to cover up.
-## Taps are told apart from holds by how far and how long the finger moved,
-## measured in millimetres so it feels the same on every phone.
+## Two-thumb controls for iPhone (hold the phone sideways).
+##   Left thumb: put it down anywhere on the left side and drag to step and
+##   circle. The stick follows your thumb if it drifts too far.
+##   Right thumb: touch the right side to punch. The punch comes out the
+##   moment your thumb touches. Inner half = jab (left hand), outer half =
+##   cross (right hand). High = head, low = body.
+##   Cover up: hold the COVER pad at the bottom middle.
+## Distances are measured in millimetres so the stick feels the same on
+## every phone.
 
 signal punch(hand: int, target: int)
 signal any_tap
 
-const HOLD_TIME := 0.2          # seconds a right-thumb touch must stay down to cover up
-const TAP_MOVE_MM := 7.0        # a touch that moves further than this isn't a tap
-const STICK_RADIUS_MM := 11.0   # drag this far for full walking speed
+const STICK_RADIUS_MM := 10.0   # drag this far for full walking speed
+const DEAD_ZONE := 0.15         # tiny drags (as a share of the radius) don't move him
+const MOVE_RIGHT_EDGE := 0.40   # left thumb area: left 40% of the screen
+const PUNCH_LEFT_EDGE := 0.58   # punch area: right 42% of the screen
+const COVER_PAD_MM := 9.0       # radius of the cover pad
 
 var move := Vector2.ZERO        # x right, y forward
 var cover := false
@@ -22,9 +26,9 @@ var seen_touch := false
 var _left_id := -1
 var _left_origin := Vector2.ZERO
 var _left_pos := Vector2.ZERO
-var _right := {}                # touch index -> {start, pos, time, moved}
+var _cover_ids := {}            # touches currently holding the cover pad
+var _flashes := []              # [position, seconds left] for tap feedback
 var _px_per_mm := 4.0
-var _clock := 0.0
 
 
 func _ready() -> void:
@@ -48,6 +52,16 @@ func _update_scale() -> void:
 		_px_per_mm = maxf(dpi / 25.4 / maxf(ratio, 0.01), 1.0)
 
 
+func _cover_pad_center() -> Vector2:
+	var view := get_viewport_rect().size
+	return Vector2(view.x * 0.5, view.y - COVER_PAD_MM * _px_per_mm * 1.4)
+
+
+func _on_cover_pad(pos: Vector2) -> bool:
+	# A little bigger than it's drawn, so a near miss still counts.
+	return pos.distance_to(_cover_pad_center()) < COVER_PAD_MM * _px_per_mm * 1.3
+
+
 func _input(event: InputEvent) -> void:
 	var view := get_viewport_rect().size
 	if event is InputEventScreenTouch:
@@ -55,56 +69,56 @@ func _input(event: InputEvent) -> void:
 		var t := event as InputEventScreenTouch
 		if t.pressed:
 			any_tap.emit()
-			if t.position.x < view.x * 0.42 and _left_id == -1:
+			if _on_cover_pad(t.position):
+				_cover_ids[t.index] = true
+			elif t.position.x < view.x * MOVE_RIGHT_EDGE and _left_id == -1:
 				_left_id = t.index
 				_left_origin = t.position
 				_left_pos = t.position
-			elif t.position.x >= view.x * 0.5:
-				_right[t.index] = {"start": t.position, "pos": t.position, "time": _clock, "moved": 0.0, "held": false}
+			elif t.position.x >= view.x * PUNCH_LEFT_EDGE:
+				# Punch straight away, on the touch itself, not on lift-off.
+				var inner_outer_split := view.x * (PUNCH_LEFT_EDGE + 1.0) * 0.5
+				var hand := Boxer.Hand.LEFT if t.position.x < inner_outer_split else Boxer.Hand.RIGHT
+				var target := Boxer.Target.HEAD if t.position.y < view.y * 0.55 else Boxer.Target.BODY
+				punch.emit(hand, target)
+				_flashes.append([t.position, 0.18])
 		else:
 			if t.index == _left_id:
 				_left_id = -1
 				move = Vector2.ZERO
-			elif _right.has(t.index):
-				var r: Dictionary = _right[t.index]
-				var dur: float = _clock - r.time
-				if not r.held and dur < 0.35 and r.moved < TAP_MOVE_MM:
-					_emit_punch(r.start, view)
-				_right.erase(t.index)
+			_cover_ids.erase(t.index)
+		cover = not _cover_ids.is_empty()
 		queue_redraw()
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
 		if d.index == _left_id:
 			_left_pos = d.position
-			var v := (_left_pos - _left_origin) / (STICK_RADIUS_MM * _px_per_mm)
-			v = v.limit_length(1.0)
-			if v.length() < 0.12:
+			var r := STICK_RADIUS_MM * _px_per_mm
+			var off := _left_pos - _left_origin
+			# Let the stick's centre follow a thumb that drifts past the edge,
+			# so turning around never needs a long drag back.
+			if off.length() > r:
+				_left_origin = _left_pos - off.normalized() * r
+				off = _left_pos - _left_origin
+			var v := off / r
+			var amount := v.length()
+			if amount < DEAD_ZONE:
 				v = Vector2.ZERO
+			else:
+				# Ramp smoothly up from the dead zone instead of jumping.
+				v = v.normalized() * ((amount - DEAD_ZONE) / (1.0 - DEAD_ZONE))
 			move = Vector2(v.x, -v.y)
 			queue_redraw()
-		elif _right.has(d.index):
-			var r: Dictionary = _right[d.index]
-			r.pos = d.position
-			r.moved = maxf(r.moved, (d.position - r.start).length() / _px_per_mm)
-
-
-func _emit_punch(pos: Vector2, view: Vector2) -> void:
-	var hand := Boxer.Hand.LEFT if pos.x < view.x * 0.75 else Boxer.Hand.RIGHT
-	var target := Boxer.Target.HEAD if pos.y < view.y * 0.55 else Boxer.Target.BODY
-	punch.emit(hand, target)
 
 
 func _process(delta: float) -> void:
-	_clock += delta / maxf(Engine.time_scale, 0.0001)
-	var covering := false
-	for r in _right.values():
-		if _clock - r.time >= HOLD_TIME and r.moved < TAP_MOVE_MM:
-			r.held = true
-		if r.held:
-			covering = true
-	if covering != cover:
-		cover = covering
-		queue_redraw()
+	if _flashes.is_empty():
+		return
+	var dt := delta / maxf(Engine.time_scale, 0.0001)
+	for f in _flashes:
+		f[1] -= dt
+	_flashes = _flashes.filter(func(f): return f[1] > 0.0)
+	queue_redraw()
 
 
 func _draw() -> void:
@@ -114,18 +128,25 @@ func _draw() -> void:
 	var faint := Color(1, 1, 1, 0.10)
 	var text := Color(1, 1, 1, 0.28)
 	var font := get_theme_default_font()
-	# Right zone guides, kept to the edges so the middle stays clear.
-	var x_mid := view.x * 0.75
-	draw_line(Vector2(x_mid, view.y * 0.62), Vector2(x_mid, view.y * 0.98), faint, 2.0)
-	draw_line(Vector2(view.x * 0.52, view.y * 0.55), Vector2(view.x * 0.6, view.y * 0.55), faint, 2.0)
+	# Punch area guides, kept to the edges so the middle stays clear.
+	var split := view.x * (PUNCH_LEFT_EDGE + 1.0) * 0.5
+	draw_line(Vector2(split, view.y * 0.66), Vector2(split, view.y * 0.98), faint, 2.0)
 	draw_line(Vector2(view.x * 0.92, view.y * 0.55), Vector2(view.x, view.y * 0.55), faint, 2.0)
-	draw_string(font, Vector2(view.x * 0.53, view.y * 0.95), "JAB", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
-	draw_string(font, Vector2(view.x * 0.90, view.y * 0.95), "CROSS", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
+	draw_string(font, Vector2(view.x * (PUNCH_LEFT_EDGE + 0.02), view.y * 0.95), "JAB", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
+	draw_string(font, Vector2(view.x * 0.89, view.y * 0.95), "CROSS", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
 	draw_string(font, Vector2(view.x * 0.93, view.y * 0.52), "HEAD", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, text)
 	draw_string(font, Vector2(view.x * 0.93, view.y * 0.60), "BODY", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, text)
-	if cover:
-		draw_string(font, Vector2(view.x * 0.53, view.y * 0.12), "COVERING UP", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1, 0.5))
-	# Left stick, drawn where the thumb went down.
+	# Cover pad.
+	var pad := _cover_pad_center()
+	var pr := COVER_PAD_MM * _px_per_mm
+	draw_circle(pad, pr, Color(1, 1, 1, 0.3 if cover else 0.12))
+	draw_arc(pad, pr, 0, TAU, 40, Color(1, 1, 1, 0.5), 3.0)
+	draw_string(font, pad + Vector2(-pr, 7), "COVER", HORIZONTAL_ALIGNMENT_CENTER, pr * 2.0, 18, Color(1, 1, 1, 0.55))
+	# A quick ring where a punch tap landed, so you know it registered.
+	for f in _flashes:
+		var a: float = f[1] / 0.18
+		draw_arc(f[0], lerpf(70.0, 40.0, a), 0, TAU, 32, Color(1, 0.9, 0.5, 0.6 * a), 4.0)
+	# Left stick, drawn where the thumb is.
 	if _left_id != -1:
 		var r := STICK_RADIUS_MM * _px_per_mm
 		draw_arc(_left_origin, r, 0, TAU, 40, Color(1, 1, 1, 0.25), 3.0)

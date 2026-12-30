@@ -43,7 +43,7 @@ func _ready() -> void:
 	sub_banner = _label(root, 28, 0.5, -50)
 	popup = _label(root, 40, 0.0, 100)
 	popup.modulate = Color(1, 0.85, 0.3)
-	hint = _label(root, 18, 1.0, -40)
+	hint = _label(root, 18, 0.0, 150)
 	hint.modulate = Color(1, 1, 1, 0.6)
 
 	var menu := Button.new()

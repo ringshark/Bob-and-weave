@@ -101,6 +101,7 @@ var _sway_seed := 0.0
 var _materials := {}
 var _last_pose := {}
 var _shoulder_in_chest: Array[Vector3] = []
+var _punch_start: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 
 const GLOVE_OFFSET := Vector3(0, -0.16, 0)   # glove centre, in forearm space
 
@@ -161,12 +162,15 @@ func throw_punch(hand: int, target: int) -> bool:
 		cost += 2.0
 	# Tired boxers punch slower; hand speed stat makes punches faster.
 	var speed_factor := lerpf(0.6, 1.0, stamina / 100.0) * hand_speed
-	_arm_extend_len[hand] = PUNCH_EXTEND_TIME / maxf(speed_factor, 0.3)
+	var base_time := PUNCH_EXTEND_TIME * (0.85 if hand == Hand.LEFT else 1.05)
+	_arm_extend_len[hand] = base_time / maxf(speed_factor, 0.3)
 	_arm_phase[hand] = ArmPhase.EXTEND
 	_arm_time[hand] = 0.0
 	_arm_target[hand] = target
 	_arm_hit_done[hand] = false
 	_glove_peak[hand] = 0.0
+	var chest_xf := Transform3D(parts["chest"].global_basis.orthonormalized(), parts["chest"].global_position)
+	_punch_start[hand] = chest_xf.affine_inverse() * get_glove_position(hand)
 	stamina = maxf(stamina - cost / cardio, 0.0)
 	stamina_long = maxf(stamina_long - cost * 0.12 / cardio, 20.0)
 	punches_thrown += 1
@@ -468,20 +472,58 @@ func _current_pose(delta: float) -> Dictionary:
 	return pose
 
 
-## Points a punching arm at the opponent's chin or body, like Fight Night
-## aims your punches for you. Whether it lands is still up to physics: range,
-## timing and his guard.
+## Straight punches: the fist travels along a straight line from the chin to
+## the target (and a little through it), like a real jab or cross. Each frame
+## we work out where the fist should be on that line, then bend the shoulder
+## and elbow to put it there (this is called "IK"), with the elbow kept
+## down and in. Whether the punch lands is still up to physics.
+const UPPER_ARM_LEN := 0.28
+const FOREARM_LEN := 0.28
+
+
 func _aim_arm(pose: Dictionary, hand: int) -> void:
 	if opponent == null or not opponent.has_method("get_aim_point"):
 		return
 	var chest: RigidBody3D = parts["chest"]
-	var aim: Vector3 = opponent.get_aim_point(_arm_target[hand])
-	var shoulder: Vector3 = chest.global_transform * _shoulder_in_chest[hand]
-	var d: Vector3 = (chest.global_basis.orthonormalized().inverse() * (aim - shoulder)).normalized()
-	var pitch := clampf(rad_to_deg(acos(clampf(-d.y, -1.0, 1.0))), 45.0, 125.0)
-	var yaw := clampf(rad_to_deg(atan2(-d.x, -d.z)), -35.0, 35.0)
-	var arm := "upper_arm_l" if hand == Hand.LEFT else "upper_arm_r"
-	pose[arm] = Vector3(pitch, yaw, 0.0)
+	var to_chest: Transform3D = Transform3D(chest.global_basis.orthonormalized(), chest.global_position).affine_inverse()
+	var aim: Vector3 = to_chest * opponent.get_aim_point(_arm_target[hand])
+	var shoulder: Vector3 = _shoulder_in_chest[hand]
+	var start: Vector3 = _punch_start[hand]
+	var end := aim + (aim - start).normalized() * 0.15
+	# Fast off the chin, slowing as the arm locks out.
+	var t := clampf(_arm_time[hand] / _arm_extend_len[hand] * 1.5, 0.0, 1.0)
+	var fist := start.lerp(end, 1.0 - pow(1.0 - t, 3.0))
+	var out := -1.0 if hand == Hand.LEFT else 1.0
+	var bases := _arm_ik(shoulder, fist, Vector3(out * 0.5, -1.0, 0.3))
+	var side := "_l" if hand == Hand.LEFT else "_r"
+	pose["upper_arm" + side] = bases[0]
+	pose["forearm" + side] = bases[1]
+
+
+## Two-bone IK. Returns [upper arm basis relative to the chest, forearm basis
+## relative to the upper arm], for a fist at `target` (chest space).
+func _arm_ik(shoulder: Vector3, target: Vector3, pole: Vector3) -> Array:
+	var to_t := target - shoulder
+	var d := clampf(to_t.length(), 0.12, UPPER_ARM_LEN + FOREARM_LEN - 0.005)
+	var dir := to_t.normalized()
+	var a := UPPER_ARM_LEN
+	var c := FOREARM_LEN
+	var shoulder_angle := acos(clampf((a * a + d * d - c * c) / (2.0 * a * d), -1.0, 1.0))
+	var elbow_inside := acos(clampf((a * a + c * c - d * d) / (2.0 * a * c), -1.0, 1.0))
+	var pole_perp := (pole - dir * pole.dot(dir)).normalized()
+	var u := (dir * cos(shoulder_angle) + pole_perp * sin(shoulder_angle)).normalized()
+	var elbow := shoulder + u * a
+	var f := (shoulder + dir * d - elbow).normalized()
+	var bend := f - u * f.dot(u)
+	if bend.length() < 0.001:
+		bend = -pole_perp
+	bend = bend.normalized()
+	var y_axis := -u
+	var z_axis := -bend
+	var x_axis := y_axis.cross(z_axis).normalized()
+	var upper := Basis(x_axis, y_axis, z_axis).orthonormalized()
+	var fore := Basis(Vector3.RIGHT, PI - elbow_inside)
+	return [upper, fore]
 
 
 func get_aim_point(target: int) -> Vector3:
@@ -600,7 +642,7 @@ func _drive_joints(pose: Dictionary, delta: float) -> void:
 		if is_down:
 			mult = 0.04
 		mult *= lerpf(0.04, 1.0, _getup_ramp)
-		var rel: Basis = Poses.basis_from(pose.get(b.name, Vector3.ZERO))
+		var rel: Basis = Poses.to_basis(pose.get(b.name, Vector3.ZERO))
 		var target_world: Basis = b.parent.global_basis.orthonormalized() * rel
 		_turn_toward(b.body, b.parent, target_world, omega, grip * mult, max_speed, delta)
 		# A conscious boxer holds his own arms and head up; a knocked-down one
@@ -789,7 +831,7 @@ func debug_pose_errors() -> Dictionary:
 	out["pelvis"] = rad_to_deg(Quaternion(pt * parts["pelvis"].global_basis.orthonormalized().inverse()).get_angle())
 	out["pw"] = parts["pelvis"].angular_velocity.length()
 	for b in _bones:
-		var rel: Basis = Poses.basis_from(_last_pose.get(b.name, Vector3.ZERO))
+		var rel: Basis = Poses.to_basis(_last_pose.get(b.name, Vector3.ZERO))
 		var target: Basis = b.parent.global_basis.orthonormalized() * rel
 		var q := Quaternion(target * b.body.global_basis.orthonormalized().inverse())
 		out[b.name] = rad_to_deg(q.get_angle()) if q.w >= 0 else rad_to_deg(TAU - q.get_angle())
