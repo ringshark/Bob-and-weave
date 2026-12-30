@@ -133,6 +133,7 @@ func _start_bag() -> void:
 	bag.got_hit.connect(func(info):
 		hud.show_popup("%d" % int(info.damage) if info.damage >= 1.0 else "too soft")
 		fx.impact(clampf(info.damage / 28.0, 0.0, 1.0), true)
+		fx.show_hit(info.point, "bag", clampf(info.damage / 28.0, 0.0, 1.0), true)
 		rig.shake(0.05 + info.damage / 120.0))
 
 

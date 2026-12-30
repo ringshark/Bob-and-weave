@@ -59,7 +59,11 @@ func _on_hit(info: Dictionary) -> void:
 	if info.zone == "guard":
 		strength *= 0.3
 	if HitFx.instance:
-		HitFx.instance.impact(strength, info.attacker == red and red_is_human)
+		var by_you: bool = info.attacker == red and red_is_human
+		HitFx.instance.impact(strength, by_you, info.zone == "guard")
+		HitFx.instance.show_hit(info.point, info.zone, strength, by_you)
+	if victim == red and red_is_human and info.zone != "guard":
+		hud.flash_hurt(strength)
 	if rig:
 		if victim == red:
 			rig.shake(0.12 + strength * 0.6)

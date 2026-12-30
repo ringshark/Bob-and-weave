@@ -33,8 +33,8 @@ const STAND_HEIGHT := 0.99      # hip height when standing (metres)
 const MOVE_SPEED := 1.7         # walking speed (metres per second)
 const PUNCH_EXTEND_TIME := 0.19 # seconds for a fresh punch to reach full length
 const PUNCH_RETRACT_TIME := 0.18
-const DAMAGE_SPEED_FLOOR := 2.2 # glove speeds below this (m/s) do no damage
-const DAMAGE_PER_SPEED := 4.0   # damage per m/s above the floor
+const DAMAGE_SPEED_FLOOR := 3.5 # glove speeds below this (m/s) do no damage
+const DAMAGE_PER_SPEED := 2.0   # damage per m/s above the floor
 
 const JAB_COST := 4.0
 const CROSS_COST := 7.0
@@ -102,6 +102,8 @@ var _materials := {}
 var _last_pose := {}
 var _shoulder_in_chest: Array[Vector3] = []
 var _punch_start: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+# After a hit, the part that was hit goes loose for a moment so the snap shows.
+var _relax := {"head": 0.0, "torso": 0.0, "arms": 0.0}
 
 const GLOVE_OFFSET := Vector3(0, -0.16, 0)   # glove centre, in forearm space
 
@@ -329,7 +331,7 @@ func _add_glove_sensor(forearm: RigidBody3D, hand: int) -> void:
 	a.monitorable = false
 	var cs := CollisionShape3D.new()
 	var s := SphereShape3D.new()
-	s.radius = 0.085
+	s.radius = 0.08
 	cs.shape = s
 	cs.position = GLOVE_OFFSET
 	a.add_child(cs)
@@ -358,6 +360,7 @@ func _add_bone(child: String, parent: String, pivot_local: Vector3, lim_x, lim_y
 	j.node_b = j.get_path_to(cb)
 	_bones.append({
 		"name": child, "body": cb, "parent": pb, "group": group,
+		"pivot_child": cb.global_transform.affine_inverse() * pivot_world,
 	})
 
 
@@ -381,6 +384,8 @@ func _physics_process(delta: float) -> void:
 	if parts.is_empty():
 		return
 	_clock += delta
+	for k in _relax:
+		_relax[k] = maxf(_relax[k] - delta, 0.0)
 	_update_facing()
 	_update_stamina(delta)
 	_update_daze(delta)
@@ -528,7 +533,7 @@ func _arm_ik(shoulder: Vector3, target: Vector3, pole: Vector3) -> Array:
 
 func get_aim_point(target: int) -> Vector3:
 	if target == Target.HEAD:
-		return parts["head"].global_position
+		return parts["head"].global_position + Vector3(0, 0.03, 0)
 	return parts["chest"].global_position + Vector3(0, -0.06, 0)
 
 
@@ -637,6 +642,12 @@ func _drive_joints(pose: Dictionary, delta: float) -> void:
 				elif is_covering:
 					# A guard held too long sags: the springs tire.
 					mult *= maxf(0.45, 1.0 - cover_time * 0.07)
+		if group == "head" and _relax.head > 0.0:
+			mult *= 0.1
+		elif group == "torso" and _relax.torso > 0.0:
+			mult *= 0.25
+		elif (group == "arm_l" or group == "arm_r") and _relax.arms > 0.0:
+			mult *= 0.3
 		if is_wobbly() and group != "arm_l" and group != "arm_r":
 			mult *= lerpf(1.0, 0.5, clampf((daze - 40.0) / 60.0, 0.0, 1.0))
 		if is_down:
@@ -645,6 +656,7 @@ func _drive_joints(pose: Dictionary, delta: float) -> void:
 		var rel: Basis = Poses.to_basis(pose.get(b.name, Vector3.ZERO))
 		var target_world: Basis = b.parent.global_basis.orthonormalized() * rel
 		_turn_toward(b.body, b.parent, target_world, omega, grip * mult, max_speed, delta)
+		_swing_about_joint(b, grip * mult, delta)
 		# A conscious boxer holds his own arms and head up; a knocked-down one
 		# gets full gravity so he really drops.
 		if group != "legs":
@@ -670,6 +682,20 @@ func _turn_toward(body: RigidBody3D, parent: RigidBody3D, target: Basis, omega: 
 		want += parent.angular_velocity
 	var k := 1.0 - exp(-grip * delta)
 	body.angular_velocity = body.angular_velocity.lerp(want, k)
+
+
+## A part that turns around its joint also has to move: an arm swinging at
+## the shoulder carries its far end along. Matching that movement means the
+## joint doesn't have to drag the part around, so swings come out fast and
+## clean instead of sluggish and rubbery.
+func _swing_about_joint(b: Dictionary, grip: float, delta: float) -> void:
+	var body: RigidBody3D = b.body
+	var parent: RigidBody3D = b.parent
+	var pivot: Vector3 = body.global_transform * (b.pivot_child as Vector3)
+	var pivot_vel := parent.linear_velocity + parent.angular_velocity.cross(pivot - parent.global_position)
+	var want := pivot_vel + body.angular_velocity.cross(body.global_position - pivot)
+	var k := 1.0 - exp(-grip * delta)
+	body.linear_velocity = body.linear_velocity.lerp(want, k)
 
 
 func _store_glove_velocity() -> void:
@@ -749,9 +775,23 @@ func receive_hit(info: Dictionary) -> void:
 		info["damage"] = 0.0
 		return
 	var body: RigidBody3D = info.body
-	# The punch pushes the part it hit: heads snap back, bodies fold.
+	# The punch pushes the part it hit, and that part goes loose for a moment,
+	# so a clean shot visibly snaps the head back or folds the body.
 	var push := clampf(raw, 0.0, 40.0) * 0.09 + 0.4
-	body.apply_impulse(info.dir * push, info.point - body.global_position)
+	var loose := clampf(0.08 + dmg / 60.0, 0.08, 0.35)
+	match zone:
+		"head":
+			var head: RigidBody3D = parts["head"]
+			head.apply_impulse(info.dir * push * 1.3, info.point - head.global_position)
+			_relax.head = loose
+			_relax.torso = loose * 0.6
+		"body":
+			body.apply_impulse(info.dir * push, info.point - body.global_position)
+			_relax.torso = loose
+		_:
+			# Blocked: the gloves get knocked back into his face.
+			body.apply_impulse(info.dir * push * 0.8, info.point - body.global_position)
+			_relax.arms = 0.12
 	match zone:
 		"head":
 			var gain := (1.0 + head_damage / 120.0) / chin

@@ -13,6 +13,8 @@ var sub_banner: Label
 var hint: Label
 var popup: Label
 var _popup_time := 0.0
+var _hurt: ColorRect
+var _hurt_time := 0.0
 var _banner_time := -1.0
 
 
@@ -21,6 +23,17 @@ func _ready() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+
+	# Red flash at the screen edges when you take a clean shot.
+	_hurt = ColorRect.new()
+	_hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = "shader_type canvas_item;\nuniform float amount = 0.0;\nvoid fragment() {\n\tvec2 d = abs(UV - 0.5) * 2.0;\n\tfloat edge = smoothstep(0.72, 1.0, max(d.x, d.y));\n\tCOLOR = vec4(0.9, 0.05, 0.05, edge * amount);\n}"
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	_hurt.material = mat
+	root.add_child(_hurt)
 
 	you_bars = StaminaBars.new()
 	you_bars.title = "YOU"
@@ -85,6 +98,10 @@ func show_banner(text: String, sub := "", seconds := -1.0) -> void:
 	_banner_time = seconds
 
 
+func flash_hurt(strength: float) -> void:
+	_hurt_time = maxf(_hurt_time, lerpf(0.2, 0.4, strength))
+
+
 func show_popup(text: String) -> void:
 	popup.text = text
 	_popup_time = 1.2
@@ -103,6 +120,9 @@ func _process(delta: float) -> void:
 		if _banner_time <= 0.0:
 			banner.text = ""
 			sub_banner.text = ""
+	if _hurt:
+		_hurt_time = maxf(_hurt_time - dt, 0.0)
+		(_hurt.material as ShaderMaterial).set_shader_parameter("amount", clampf(_hurt_time / 0.3, 0.0, 1.0) * 0.4)
 	if _popup_time > 0.0:
 		_popup_time -= dt
 		popup.modulate.a = clampf(_popup_time / 0.4, 0.0, 1.0)

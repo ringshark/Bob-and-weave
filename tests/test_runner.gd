@@ -44,7 +44,7 @@ func _ready() -> void:
 		main.bag.got_hit.connect(func(info): _bag_hits.append("%.2f %s dmg=%.1f speed=%.2f" % [_t, "jab" if info.hand == 0 else "cross", info.damage, info.speed]))
 	for b in [main.red, main.blue]:
 		if b:
-			b.got_hit.connect(func(info): var key: String = "%s>%s:%s" % ["jab" if info.hand == 0 else "cross", "head" if info.attacker._arm_target[info.hand] == 0 else "body", info.body.name]; _zone_counts[key] = _zone_counts.get(key, 0) + 1; _dmg.append(info.damage))
+			b.got_hit.connect(func(info): var key: String = "%s>%s:%s" % ["jab" if info.hand == 0 else "cross", "head" if info.attacker._arm_target[info.hand] == 0 else "body", info.body.name]; _zone_counts[key] = _zone_counts.get(key, 0) + 1; if main.options.has("printhits"): print("HIT t=%.2f %s part=%s dmg=%.1f glove_y=%.2f head_y=%.2f dist=%.2f" % [_t, info.zone, info.body.name, info.damage, info.point.y, info.victim.get_head_position().y, (info.point - info.victim.get_head_position()).length()]); _dmg.append(info.damage))
 	if main.fight:
 		main.fight.finished.connect(func(r): _events.append("%.1f finished %s" % [_t, r]))
 
@@ -78,6 +78,13 @@ func _physics_process(delta: float) -> void:
 		main.blue.daze = 95.0
 		main.blue.head_damage = float(main.options.get("hd", "0"))
 		main.blue.receive_hit({"attacker": main.red, "hand": 1, "zone": "head", "raw": 12.0, "dir": Vector3(0, 0, -1), "body": main.blue.parts["head"], "point": main.blue.get_head_position(), "speed": 6.0})
+	if _test == "fxdemo":
+		for k in [[3.0, "head", 0.8], [3.6, "body", 0.5], [4.2, "guard", 0.3]]:
+			if not _done.has(k[0]) and _t >= k[0]:
+				_done[k[0]] = true
+				var pt: Vector3 = main.blue.get_head_position() if k[1] != "body" else main.blue.parts["chest"].global_position
+				HitFx.instance.show_hit(pt, k[1], k[2], true)
+				main.hud.flash_hurt(0.6)
 	if _test == "touch":
 		_touch_script()
 	if _test == "spar":
