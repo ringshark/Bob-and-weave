@@ -22,7 +22,7 @@ const PUNCH_LEFT_EDGE := 0.58   # punch area: right 42% of the screen
 const FLICK_MM := 3.5           # the punch fires as soon as the thumb has moved this far
 const SHORT_FLICK_MM := 1.5     # a shorter flick still counts when the thumb lifts
 const REST_TIME := 0.12         # a thumb held still this long becomes the new centre
-const BODY_LINE := 0.6          # flicks starting below this go to the body
+const BODY_LINE := 0.5          # halfway up the screen: flicks starting below this go to the body
 const PUNCH_NAMES := [["JAB", "CROSS"], ["LEFT HOOK", "RIGHT HOOK"], ["LEFT UPPERCUT", "RIGHT UPPERCUT"]]
 const COVER_PAD_MM := 9.0       # radius of the cover pad
 
