@@ -4,13 +4,21 @@ extends Node
 ##
 ## Keyboard (for testing on your PC):
 ##   W A S D or arrow keys: step in, out and circle
-##   J: jab        K: cross        hold Shift with J or K: to the body
-##   hold Space: cover up
+##   J: jab   K: cross   U / I: left / right hook   N / M: left / right uppercut
+##   hold Shift with a punch: to the body      hold Space: cover up
+## Game controller, laid out like Fight Night Champion:
+##   left stick: move      right stick: flick to punch (see stick_punch below)
+##   left trigger: punch to the body      right trigger: block
+##   X / Y / A / B: jab / cross / left hook / right hook
 ## iPhone: see touch_controls.gd
 
 var boxer: Boxer
 var touch: TouchControls
 
+const FLICK_ON := 0.6           # how far the right stick must be pushed to punch
+const FLICK_OFF := 0.35         # and how far back it must come before the next one
+
+var _stick_ready := true
 var _buffer := []               # punches pressed while the hand was busy
 var _buffer_age := 0.0
 
@@ -28,10 +36,58 @@ func _unhandled_input(event: InputEvent) -> void:
 		var target := Boxer.Target.BODY if k.shift_pressed else Boxer.Target.HEAD
 		match k.physical_keycode:
 			KEY_J:
-				_queue_punch(Boxer.Hand.LEFT, target)
+				_queue_punch(Boxer.Hand.LEFT, target, Boxer.Punch.STRAIGHT)
 			KEY_K:
-				_queue_punch(Boxer.Hand.RIGHT, target)
+				_queue_punch(Boxer.Hand.RIGHT, target, Boxer.Punch.STRAIGHT)
+			KEY_U:
+				_queue_punch(Boxer.Hand.LEFT, target, Boxer.Punch.HOOK)
+			KEY_I:
+				_queue_punch(Boxer.Hand.RIGHT, target, Boxer.Punch.HOOK)
+			KEY_N:
+				_queue_punch(Boxer.Hand.LEFT, target, Boxer.Punch.UPPERCUT)
+			KEY_M:
+				_queue_punch(Boxer.Hand.RIGHT, target, Boxer.Punch.UPPERCUT)
 		_on_any_tap()
+	elif event is InputEventJoypadButton and event.pressed:
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_X:
+				_queue_punch(Boxer.Hand.LEFT, _pad_target(), Boxer.Punch.STRAIGHT)
+			JOY_BUTTON_Y:
+				_queue_punch(Boxer.Hand.RIGHT, _pad_target(), Boxer.Punch.STRAIGHT)
+			JOY_BUTTON_A:
+				_queue_punch(Boxer.Hand.LEFT, _pad_target(), Boxer.Punch.HOOK)
+			JOY_BUTTON_B:
+				_queue_punch(Boxer.Hand.RIGHT, _pad_target(), Boxer.Punch.HOOK)
+		_on_any_tap()
+
+
+## Which punch a flick means, as [hand, kind]. `dir` is x right, y up.
+## Up = straight, sideways = hook, down = uppercut; the left half throws the
+## left hand and the right half the right hand, as in Fight Night Champion.
+static func stick_punch(dir: Vector2) -> Array:
+	var hand := Boxer.Hand.LEFT if dir.x <= 0.0 else Boxer.Hand.RIGHT
+	var up := rad_to_deg(atan2(dir.y, absf(dir.x)))
+	var kind := Boxer.Punch.HOOK
+	if up > 25.0:
+		kind = Boxer.Punch.STRAIGHT
+	elif up < -25.0:
+		kind = Boxer.Punch.UPPERCUT
+	return [hand, kind]
+
+
+func _pad_target() -> int:
+	return Boxer.Target.BODY if Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.4 else Boxer.Target.HEAD
+
+
+func _read_pad_flick() -> void:
+	var s := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), -Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if _stick_ready and s.length() > FLICK_ON:
+		_stick_ready = false
+		var p := stick_punch(s)
+		_queue_punch(p[0], _pad_target(), p[1])
+		_on_any_tap()
+	elif s.length() < FLICK_OFF:
+		_stick_ready = true
 
 
 func _on_any_tap() -> void:
@@ -39,11 +95,11 @@ func _on_any_tap() -> void:
 		boxer.help_get_up()
 
 
-func _queue_punch(hand: int, target: int) -> void:
+func _queue_punch(hand: int, target: int, kind: int) -> void:
 	if boxer == null:
 		return
-	if not boxer.throw_punch(hand, target):
-		_buffer = [hand, target]
+	if not boxer.throw_punch(hand, target, kind):
+		_buffer = [hand, target, kind]
 		_buffer_age = 0.0
 
 
@@ -53,13 +109,17 @@ func _physics_process(delta: float) -> void:
 	var key_move := Vector2(
 		_axis(KEY_D, KEY_RIGHT) - _axis(KEY_A, KEY_LEFT),
 		_axis(KEY_W, KEY_UP) - _axis(KEY_S, KEY_DOWN))
+	_read_pad_flick()
+	var pad_move := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
 	var m := key_move if key_move != Vector2.ZERO else touch.move
+	if m == Vector2.ZERO and pad_move.length() > 0.2:
+		m = pad_move
 	boxer.move_input = m.limit_length(1.0)
-	boxer.cover_input = Input.is_physical_key_pressed(KEY_SPACE) or touch.cover
+	boxer.cover_input = Input.is_physical_key_pressed(KEY_SPACE) or touch.cover or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.4
 	# A punch pressed a moment too early still comes out (input buffering).
 	if not _buffer.is_empty():
 		_buffer_age += delta
-		if boxer.throw_punch(_buffer[0], _buffer[1]) or _buffer_age > 0.18:
+		if boxer.throw_punch(_buffer[0], _buffer[1], _buffer[2]) or _buffer_age > 0.18:
 			_buffer = []
 
 

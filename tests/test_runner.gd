@@ -97,7 +97,15 @@ func _physics_process(delta: float) -> void:
 		var d: float = (main.blue.get_center() - main.red.get_center()).length()
 		main.red.move_input = Vector2(0, clampf((d - float(main.options.get("range", "0.8"))) * 3.0, -1, 1))
 		if int(_t * 120) % 90 == 0 and _t > 3.0:
-			main.red.throw_punch(int(_t * 120) / 90 % 2, int(main.options.get("tgt", "0")))
+			main.red.throw_punch(int(_t * 120) / 90 % 2, int(main.options.get("tgt", "0")), int(main.options.get("kind", "0")))
+	if main.options.has("trace") and _t < 5.5:
+		# Glove path of every punch, in the boxer's own space (x right, y up, z back).
+		var inv: Basis = main.red.get_facing_basis().inverse()
+		for hand in 2:
+			if main.red.arm_is_extending(hand):
+				var g: Vector3 = main.red.get_glove_position(hand)
+				print("TRACE %.3f hand %d t=%.2f glove %s target %s speed %.1f" % [_t, hand, main.red._arm_time[hand] / main.red._arm_extend_len[hand],
+					str((inv * (g - main.red.get_center())).snapped(Vector3.ONE * 0.01)), str((inv * (main.blue.get_aim_point(main.red._arm_target[hand]) - main.red.get_center())).snapped(Vector3.ONE * 0.01)), main.red._glove_vel[hand].length()])
 	if _test == "pd" and int(_t * 120) % 30 == 0:
 		var errs: Dictionary = main.red.debug_pose_errors()
 		var line := "%.2f" % _t
@@ -293,18 +301,42 @@ func _touch_script() -> void:
 		3.6: func(): print("touch: thumb dragged far down then back a bit -> move_input=%s (want backward, stick followed)" % str(b.move_input)),
 		3.7: func(): _touch(0, Vector2(v.x * 0.2, v.y * 0.7 + 220), false),
 		3.75: func(): print("touch: released -> move_input=%s" % str(b.move_input)),
-		4.0: func(): _touch(1, Vector2(v.x * 0.65, v.y * 0.3), true),
-		4.03: func(): print("touch: press inner-high -> left extending=%s target=%d (fires on touch)" % [b.arm_is_extending(0), b._arm_target[0]]),
-		4.05: func(): _touch(1, Vector2(v.x * 0.65, v.y * 0.3), false),
-		4.6: func(): _touch(1, Vector2(v.x * 0.92, v.y * 0.8), true),
-		4.61: func(): print("touch: press outer-low -> right extending=%s target=%d" % [b.arm_is_extending(1), b._arm_target[1]]),
-		4.65: func(): _touch(1, Vector2(v.x * 0.92, v.y * 0.8), false),
+		4.6: func(): _touch(1, Vector2(v.x * 0.8, v.y * 0.3), true),
+		4.65: func(): _touch(1, Vector2(v.x * 0.8, v.y * 0.3), false),
+		4.68: func(): _say_punch("plain tap (want left hand, straight, head)"),
 		5.5: func(): _touch(2, pad, true),
 		5.8: func(): print("touch: holding cover pad -> covering=%s thrown=%d" % [b.is_covering, b.punches_thrown]),
 		5.9: func(): _touch(2, pad, false),
 		6.0: func(): print("touch: let go of cover -> covering=%s" % b.is_covering),
 	}
+	# One lifted flick each way, then a one-two without lifting the thumb.
+	var dirs := [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]
+	for i in dirs.size():
+		var at := 7.0 + i
+		var from := Vector2(v.x * 0.8, v.y * (0.3 if i % 2 == 0 else 0.8))
+		steps[at] = func(): _touch(1, from, true)
+		steps[at + 0.03] = func(): _drag(1, from + Vector2(dirs[i][0], dirs[i][1]) * 50.0)
+		steps[at + 0.06] = func(): _say_punch("flick %s from %s" % [str(dirs[i]), "high" if i % 2 == 0 else "low"])
+		steps[at + 0.09] = func(): _touch(1, from + Vector2(dirs[i][0], dirs[i][1]) * 50.0, false)
+	var c := Vector2(v.x * 0.8, v.y * 0.3)
+	steps[14.0] = func(): _count = b.punches_thrown; _touch(1, c, true)
+	steps[14.03] = func(): _drag(1, c + Vector2(-50, -50))
+	steps[14.08] = func(): _drag(1, c + Vector2(-5, 0))
+	steps[14.13] = func(): _drag(1, c + Vector2(50, -50))
+	steps[14.18] = func(): _drag(1, c)
+	steps[14.23] = func(): _touch(1, c, false)
+	steps[14.5] = func(): print("touch: one-two without lifting -> %d punches (want 2)" % (b.punches_thrown - _count))
 	for k in steps:
 		if not _done.has(k) and _t >= k:
 			_done[k] = true
 			steps[k].call()
+
+
+var _count := 0
+func _say_punch(what: String) -> void:
+	var b: Boxer = main.red
+	for hand in 2:
+		if b.arm_is_extending(hand):
+			print("touch: %s -> %s, %s" % [what, TouchControls.PUNCH_NAMES[b._arm_kind[hand]][hand], ["head", "body"][b._arm_target[hand]]])
+			return
+	print("touch: %s -> NOTHING" % what)

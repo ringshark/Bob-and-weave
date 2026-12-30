@@ -52,6 +52,16 @@ static func punch(kind: String) -> Dictionary:
 	return {}
 
 
+## Hooks and uppercuts: the hips and chest turn hard into the punch.
+static func power_turn(left: bool, hook: bool, body: bool) -> Dictionary:
+	var dir := -1.0 if left else 1.0
+	var turn := 34.0 if hook else 24.0
+	var out := {"chest": Vector3(-16.0 if body else -6.0, turn * dir, 0), "pelvis": Vector3(0, 12.0 * dir, 0)}
+	if body:
+		out["head"] = Vector3(12, 0, 0)
+	return out
+
+
 static func add_walk(pose: Dictionary, phase: float, amount: float, move: Vector2) -> void:
 	# Swing the legs in turn so the boxer steps instead of gliding.
 	var swing := 20.0 * amount

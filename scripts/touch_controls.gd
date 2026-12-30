@@ -3,20 +3,27 @@ extends Control
 ## Two-thumb controls for iPhone (hold the phone sideways).
 ##   Left thumb: put it down anywhere on the left side and drag to step and
 ##   circle. The stick follows your thumb if it drifts too far.
-##   Right thumb: touch the right side to punch. The punch comes out the
-##   moment your thumb touches. Inner half = jab (left hand), outer half =
-##   cross (right hand). High = head, low = body.
+##   Right thumb: works like Fight Night Champion's right stick. Put it down
+##   anywhere on the right side and flick: up = jab or cross, sideways = hook,
+##   down = uppercut. Flick toward the left for the left hand, right for the
+##   right hand. Lift off or slide back to throw the next one. A plain tap is
+##   a jab. Start the flick high for the head, low for the body.
 ##   Cover up: hold the COVER pad at the bottom middle.
 ## Distances are measured in millimetres so the stick feels the same on
 ## every phone.
 
-signal punch(hand: int, target: int)
+signal punch(hand: int, target: int, kind: int)
 signal any_tap
 
 const STICK_RADIUS_MM := 10.0   # drag this far for full walking speed
 const DEAD_ZONE := 0.15         # tiny drags (as a share of the radius) don't move him
 const MOVE_RIGHT_EDGE := 0.40   # left thumb area: left 40% of the screen
 const PUNCH_LEFT_EDGE := 0.58   # punch area: right 42% of the screen
+const FLICK_MM := 3.5           # the punch fires as soon as the thumb has moved this far
+const SHORT_FLICK_MM := 1.5     # a shorter flick still counts when the thumb lifts
+const REST_TIME := 0.12         # a thumb held still this long becomes the new centre
+const BODY_LINE := 0.6          # flicks starting below this go to the body
+const PUNCH_NAMES := [["JAB", "CROSS"], ["LEFT HOOK", "RIGHT HOOK"], ["LEFT UPPERCUT", "RIGHT UPPERCUT"]]
 const COVER_PAD_MM := 9.0       # radius of the cover pad
 
 var move := Vector2.ZERO        # x right, y forward
@@ -27,7 +34,8 @@ var _left_id := -1
 var _left_origin := Vector2.ZERO
 var _left_pos := Vector2.ZERO
 var _cover_ids := {}            # touches currently holding the cover pad
-var _flashes := []              # [position, seconds left] for tap feedback
+var _sticks := {}               # right-side touches: id -> {origin, pos, ready, still_at, still}
+var _flashes := []              # [position, seconds left, punch name] for feedback
 var _px_per_mm := 4.0
 
 
@@ -76,17 +84,21 @@ func _input(event: InputEvent) -> void:
 				_left_origin = t.position
 				_left_pos = t.position
 			elif t.position.x >= view.x * PUNCH_LEFT_EDGE:
-				# Punch straight away, on the touch itself, not on lift-off.
-				var inner_outer_split := view.x * (PUNCH_LEFT_EDGE + 1.0) * 0.5
-				var hand := Boxer.Hand.LEFT if t.position.x < inner_outer_split else Boxer.Hand.RIGHT
-				var target := Boxer.Target.HEAD if t.position.y < view.y * 0.55 else Boxer.Target.BODY
-				punch.emit(hand, target)
-				_flashes.append([t.position, 0.18])
+				_sticks[t.index] = {"origin": t.position, "pos": t.position, "ready": true,
+					"fired": false, "still_at": t.position, "still": 0.0}
 		else:
 			if t.index == _left_id:
 				_left_id = -1
 				move = Vector2.ZERO
 			_cover_ids.erase(t.index)
+			if _sticks.has(t.index):
+				var st: Dictionary = _sticks[t.index]
+				_sticks.erase(t.index)
+				var off: Vector2 = t.position - st.origin
+				if st.ready and off.length() > SHORT_FLICK_MM * _px_per_mm:
+					_flick(st.origin, off)
+				elif not st.fired and not t.canceled:
+					_flick(st.origin, Vector2(-1, -1))   # a plain tap is a jab
 		cover = not _cover_ids.is_empty()
 		queue_redraw()
 	elif event is InputEventScreenDrag:
@@ -109,48 +121,101 @@ func _input(event: InputEvent) -> void:
 				v = v.normalized() * ((amount - DEAD_ZONE) / (1.0 - DEAD_ZONE))
 			move = Vector2(v.x, -v.y)
 			queue_redraw()
+		elif _sticks.has(d.index):
+			var st: Dictionary = _sticks[d.index]
+			st.pos = d.position
+			var off: Vector2 = d.position - st.origin
+			var full := FLICK_MM * _px_per_mm
+			if st.ready and off.length() >= full:
+				st.ready = false
+				st.fired = true
+				_flick(st.origin, off)
+			elif not st.ready and off.length() < full * 0.6:
+				st.ready = true
+			queue_redraw()
+
+
+func _flick(origin: Vector2, off: Vector2) -> void:
+	var p := PlayerController.stick_punch(Vector2(off.x, -off.y))
+	var target := Boxer.Target.HEAD if origin.y < get_viewport_rect().size.y * BODY_LINE else Boxer.Target.BODY
+	punch.emit(p[0], target, p[1])
+	_flashes.append([origin, 0.35, PUNCH_NAMES[p[1]][p[0]]])
+
+
+## A thumb that stops away from the centre makes that spot the new centre, so
+## he can keep flicking without lifting or sliding back exactly.
+func _update_resting_thumbs(dt: float) -> void:
+	for st: Dictionary in _sticks.values():
+		if st.pos.distance_to(st.still_at) > 1.0 * _px_per_mm:
+			st.still_at = st.pos
+			st.still = 0.0
+			continue
+		st.still += dt
+		if st.still >= REST_TIME and not st.ready:
+			st.origin = st.pos
+			st.ready = true
+			queue_redraw()
 
 
 func _process(delta: float) -> void:
+	var dt := delta / maxf(Engine.time_scale, 0.0001)
+	_update_resting_thumbs(dt)
 	if _flashes.is_empty():
 		return
-	var dt := delta / maxf(Engine.time_scale, 0.0001)
 	for f in _flashes:
 		f[1] -= dt
 	_flashes = _flashes.filter(func(f): return f[1] > 0.0)
 	queue_redraw()
 
 
+## Words and rings get a dark edge so they show up on the white canvas too.
+func _word(at: Vector2, text: String, align: HorizontalAlignment, width: float, size_px: int, col: Color) -> void:
+	var font := get_theme_default_font()
+	draw_string_outline(font, at, text, align, width, size_px, 6, Color(0, 0, 0, col.a * 0.8))
+	draw_string(font, at, text, align, width, size_px, col)
+
+
+func _ring(at: Vector2, r: float, col: Color, width: float) -> void:
+	draw_arc(at, r, 0, TAU, 40, Color(0, 0, 0, col.a * 0.6), width + 4.0)
+	draw_arc(at, r, 0, TAU, 40, col, width)
+
+
 func _draw() -> void:
 	if not seen_touch:
 		return
 	var view := get_viewport_rect().size
-	var faint := Color(1, 1, 1, 0.10)
-	var text := Color(1, 1, 1, 0.28)
-	var font := get_theme_default_font()
-	# Punch area guides, kept to the edges so the middle stays clear.
-	var split := view.x * (PUNCH_LEFT_EDGE + 1.0) * 0.5
-	draw_line(Vector2(split, view.y * 0.66), Vector2(split, view.y * 0.98), faint, 2.0)
-	draw_line(Vector2(view.x * 0.92, view.y * 0.55), Vector2(view.x, view.y * 0.55), faint, 2.0)
-	draw_string(font, Vector2(view.x * (PUNCH_LEFT_EDGE + 0.02), view.y * 0.95), "JAB", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
-	draw_string(font, Vector2(view.x * 0.89, view.y * 0.95), "CROSS", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
-	draw_string(font, Vector2(view.x * 0.93, view.y * 0.52), "HEAD", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, text)
-	draw_string(font, Vector2(view.x * 0.93, view.y * 0.60), "BODY", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, text)
+	var faint := Color(1, 1, 1, 0.35)
+	var text := Color(1, 1, 1, 0.65)
+	# Punch guide: which way to flick. Below the line goes to the body.
+	draw_line(Vector2(view.x * 0.90, view.y * BODY_LINE), Vector2(view.x, view.y * BODY_LINE), faint, 2.0)
+	_word(Vector2(view.x * 0.91, view.y * BODY_LINE - 8), "HEAD", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, text)
+	_word(Vector2(view.x * 0.91, view.y * BODY_LINE + 22), "BODY", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, text)
+	var ring := STICK_RADIUS_MM * _px_per_mm * 0.6
+	if _sticks.is_empty():
+		var c := Vector2(view.x * 0.79, view.y * 0.80)
+		_ring(c, ring, faint, 3.0)
+		for g in [["JAB", -1, -1], ["CROSS", 1, -1], ["HOOK", -1, 0], ["HOOK", 1, 0], ["UPPER", -1, 1], ["UPPER", 1, 1]]:
+			var at := c + Vector2(g[1] * (ring + 42.0) * (1.0 if g[2] == 0 else 0.72), g[2] * (ring * 0.8 + 8.0) + 7.0)
+			_word(at - Vector2(50, 0), g[0], HORIZONTAL_ALIGNMENT_CENTER, 100, 18, text)
+	for st: Dictionary in _sticks.values():
+		_ring(st.origin, ring, Color(1, 1, 1, 0.25), 3.0)
+		draw_circle(st.origin + (st.pos - st.origin).limit_length(ring), ring * 0.4, Color(0, 0, 0, 0.35))
 	# Cover pad.
 	var pad := _cover_pad_center()
 	var pr := COVER_PAD_MM * _px_per_mm
-	draw_circle(pad, pr, Color(1, 1, 1, 0.3 if cover else 0.12))
-	draw_arc(pad, pr, 0, TAU, 40, Color(1, 1, 1, 0.5), 3.0)
-	draw_string(font, pad + Vector2(-pr, 7), "COVER", HORIZONTAL_ALIGNMENT_CENTER, pr * 2.0, 18, Color(1, 1, 1, 0.55))
-	# A quick ring where a punch tap landed, so you know it registered.
+	draw_circle(pad, pr, Color(0, 0, 0, 0.45 if cover else 0.2))
+	_ring(pad, pr, Color(1, 1, 1, 0.5), 3.0)
+	_word(pad + Vector2(-pr, 7), "COVER", HORIZONTAL_ALIGNMENT_CENTER, pr * 2.0, 18, Color(1, 1, 1, 0.55))
+	# The punch you flicked, named for a moment so you know it registered.
 	for f in _flashes:
-		var a: float = f[1] / 0.18
-		draw_arc(f[0], lerpf(70.0, 40.0, a), 0, TAU, 32, Color(1, 0.9, 0.5, 0.6 * a), 4.0)
+		var a: float = f[1] / 0.35
+		_ring(f[0], lerpf(70.0, 40.0, a), Color(1, 0.9, 0.5, 0.6 * a), 4.0)
+		_word(f[0] + Vector2(-110, -ring - 16), f[2], HORIZONTAL_ALIGNMENT_CENTER, 220, 22, Color(1, 0.9, 0.5, a))
 	# Left stick, drawn where the thumb is.
 	if _left_id != -1:
 		var r := STICK_RADIUS_MM * _px_per_mm
-		draw_arc(_left_origin, r, 0, TAU, 40, Color(1, 1, 1, 0.25), 3.0)
+		_ring(_left_origin, r, Color(1, 1, 1, 0.25), 3.0)
 		var knob := _left_origin + (_left_pos - _left_origin).limit_length(r)
-		draw_circle(knob, r * 0.35, Color(1, 1, 1, 0.25))
+		draw_circle(knob, r * 0.35, Color(0, 0, 0, 0.35))
 	else:
-		draw_string(font, Vector2(view.x * 0.03, view.y * 0.95), "MOVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
+		_word(Vector2(view.x * 0.03, view.y * 0.95), "MOVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)

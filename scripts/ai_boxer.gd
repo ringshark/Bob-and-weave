@@ -8,12 +8,13 @@ var foe: Node3D
 var skill := 0.5                # 0 = easy, 1 = hard
 var jab_share := 0.65           # how often a punch is a jab rather than a cross
 var body_share := 0.25          # how often he goes to the body
+var power_share := 0.25         # how often a right hand (or follow-up) is a hook or uppercut
 var work_rate := 1.0            # higher = punches more often
 
 var _punch_timer := 1.0
 var _cover_timer := 0.0
 var _retreat_timer := 0.0
-var _combo := []                # [delay, hand, target]
+var _combo := []                # [delay, hand, target, kind]
 var _seen_foe_punches := 0
 var _react_delay := -1.0
 var _circle_dir := 1.0
@@ -80,7 +81,7 @@ func _physics_process(delta: float) -> void:
 	if not _combo.is_empty():
 		_combo[0] -= delta
 		if _combo[0] <= 0.0:
-			boxer.throw_punch(_combo[1], _combo[2])
+			boxer.throw_punch(_combo[1], _combo[2], _combo[3])
 			_combo = []
 		return
 	_punch_timer -= delta
@@ -89,9 +90,18 @@ func _physics_process(delta: float) -> void:
 		if randf() < jab_share:
 			boxer.throw_punch(Boxer.Hand.LEFT, target)
 			if randf() < 0.3 + 0.2 * skill:
-				_combo = [0.2, Boxer.Hand.RIGHT, Boxer.Target.HEAD]
+				_combo = [0.2, Boxer.Hand.RIGHT, Boxer.Target.HEAD, _pick_kind()]
 		else:
-			boxer.throw_punch(Boxer.Hand.RIGHT, target)
+			var kind := _pick_kind()
+			# Straight power punches are always the right; hooks can be either.
+			var hand := Boxer.Hand.LEFT if kind != Boxer.Punch.STRAIGHT and randf() < 0.5 else Boxer.Hand.RIGHT
+			boxer.throw_punch(hand, target, kind)
 		_punch_timer = randf_range(0.5, 1.4) / (0.6 + skill) / work_rate
 		if tired:
 			_punch_timer *= 2.0
+
+
+func _pick_kind() -> int:
+	if randf() >= power_share:
+		return Boxer.Punch.STRAIGHT
+	return Boxer.Punch.HOOK if randf() < 0.65 else Boxer.Punch.UPPERCUT

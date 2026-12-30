@@ -15,34 +15,34 @@ const SESSIONS_AFTER_WIN := 2
 const SESSIONS_AFTER_OTHER := 1     # loss or draw: you still learn something
 
 ## The ladder, easiest first. `skill` is how sharp the computer is (0 to 1);
-## jabs/body/work describe how he likes to fight.
+## jabs/body/hooks/work describe how he likes to fight.
 const LADDER := [
 	{
 		"name": "Pete Malloy", "nick": "Sunday Pete",
 		"style": "A part-timer. Slow hands, tires early.",
 		"power": 2, "speed": 2, "stamina": 2, "chin": 3,
-		"skill": 0.2, "jabs": 0.65, "body": 0.2, "work": 0.8,
+		"skill": 0.2, "jabs": 0.65, "body": 0.2, "hooks": 0.1, "work": 0.8,
 		"trunks": Color(0.15, 0.5, 0.2), "gloves": Color(0.55, 0.35, 0.15), "skin": Color(0.85, 0.66, 0.52),
 	},
 	{
 		"name": "Dario Quint", "nick": "The Hammer",
 		"style": "Loads up big right hands. Don't stand in front of them.",
-		"power": 6, "speed": 3, "stamina": 3, "chin": 4,
-		"skill": 0.4, "jabs": 0.4, "body": 0.2, "work": 0.9,
+		"power": 5, "speed": 3, "stamina": 3, "chin": 4,
+		"skill": 0.25, "jabs": 0.45, "body": 0.2, "hooks": 0.25, "work": 0.75,
 		"trunks": Color(0.08, 0.08, 0.08), "gloves": Color(0.85, 0.65, 0.1), "skin": Color(0.66, 0.46, 0.32),
 	},
 	{
 		"name": "Teo Vance", "nick": "Quicksilver",
 		"style": "Fast jab, busy feet. His chin is the weak spot.",
 		"power": 4, "speed": 7, "stamina": 6, "chin": 3,
-		"skill": 0.6, "jabs": 0.8, "body": 0.2, "work": 1.35,
+		"skill": 0.45, "jabs": 0.8, "body": 0.2, "hooks": 0.25, "work": 1.15,
 		"trunks": Color(0.75, 0.75, 0.78), "gloves": Color(0.1, 0.55, 0.6), "skin": Color(0.55, 0.38, 0.27),
 	},
 	{
 		"name": "Marcus Bell", "nick": "Granite",
 		"style": "The champion. Hard to hurt, works the body.",
 		"power": 7, "speed": 6, "stamina": 7, "chin": 8,
-		"skill": 0.85, "jabs": 0.6, "body": 0.4, "work": 1.1,
+		"skill": 0.7, "jabs": 0.6, "body": 0.4, "hooks": 0.4, "work": 1.0,
 		"trunks": Color(0.7, 0.1, 0.1), "gloves": Color(0.8, 0.08, 0.08), "skin": Color(0.45, 0.31, 0.22),
 	},
 ]

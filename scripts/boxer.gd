@@ -20,6 +20,7 @@ signal got_up
 
 enum Hand { LEFT, RIGHT }      # left = jab (lead hand), right = cross (rear hand)
 enum Target { HEAD, BODY }
+enum Punch { STRAIGHT, HOOK, UPPERCUT }   # a left straight is the jab, a right one the cross
 enum ArmPhase { IDLE, EXTEND, RETRACT }
 
 # --- Physics layers. World (floor, ropes) is layer 1. Each boxer gets its own
@@ -35,9 +36,14 @@ const PUNCH_EXTEND_TIME := 0.19 # seconds for a fresh punch to reach full length
 const PUNCH_RETRACT_TIME := 0.18
 const DAMAGE_SPEED_FLOOR := 3.5 # glove speeds below this (m/s) do no damage
 const DAMAGE_PER_SPEED := 2.0   # damage per m/s above the floor
+const LOAD_UP := 0.35           # share of a hook or uppercut spent winding up
+const HOOK_WEIGHT := 0.9        # weights to balance the punches against each other:
+const UPPERCUT_WEIGHT := 1.5    # hooks swing fastest, uppercuts travel the shortest way
 
 const JAB_COST := 4.0
 const CROSS_COST := 7.0
+const HOOK_COST := 7.0
+const UPPERCUT_COST := 8.0
 const COVER_COST_PER_SEC := 3.0
 
 @export var team := 0
@@ -86,6 +92,8 @@ var _target_xz := Vector2.ZERO
 var _arm_phase := [ArmPhase.IDLE, ArmPhase.IDLE]
 var _arm_time := [0.0, 0.0]
 var _arm_target := [Target.HEAD, Target.HEAD]
+var _glove_sensor: Array[Area3D] = []
+var _arm_kind := [Punch.STRAIGHT, Punch.STRAIGHT]
 var _arm_extend_len := [PUNCH_EXTEND_TIME, PUNCH_EXTEND_TIME]
 var _arm_hit_done := [false, false]
 var _glove_vel := [Vector3.ZERO, Vector3.ZERO]
@@ -154,21 +162,33 @@ func last_glove_peak_speed(hand: int) -> float:
 
 
 ## Throws a punch. Returns false if that hand is busy or he can't punch now.
-func throw_punch(hand: int, target: int) -> bool:
+func throw_punch(hand: int, target: int, kind: int = Punch.STRAIGHT) -> bool:
 	if is_down or not controls_enabled or _getup_ramp < 1.0:
 		return false
 	if _arm_phase[hand] != ArmPhase.IDLE:
 		return false
 	var cost := JAB_COST if hand == Hand.LEFT else CROSS_COST
+	var time_factor := 0.85 if hand == Hand.LEFT else 1.05
+	var turn := 1.6 if hand == Hand.LEFT else -3.2
+	match kind:
+		Punch.HOOK:
+			cost = HOOK_COST
+			time_factor = 1.15
+			turn = 3.0 if hand == Hand.LEFT else -3.2
+		Punch.UPPERCUT:
+			cost = UPPERCUT_COST
+			time_factor = 1.25
+			turn = 2.2 if hand == Hand.LEFT else -2.4
 	if target == Target.BODY:
 		cost += 2.0
 	# Tired boxers punch slower; hand speed stat makes punches faster.
 	var speed_factor := lerpf(0.6, 1.0, stamina / 100.0) * hand_speed
-	var base_time := PUNCH_EXTEND_TIME * (0.85 if hand == Hand.LEFT else 1.05)
+	var base_time := PUNCH_EXTEND_TIME * time_factor
 	_arm_extend_len[hand] = base_time / maxf(speed_factor, 0.3)
 	_arm_phase[hand] = ArmPhase.EXTEND
 	_arm_time[hand] = 0.0
 	_arm_target[hand] = target
+	_arm_kind[hand] = kind
 	_arm_hit_done[hand] = false
 	_glove_peak[hand] = 0.0
 	var chest_xf := Transform3D(parts["chest"].global_basis.orthonormalized(), parts["chest"].global_position)
@@ -178,7 +198,6 @@ func throw_punch(hand: int, target: int) -> bool:
 	punches_thrown += 1
 	cover_input = false
 	# Power from the hips: a small turn of the chest and hips into the punch.
-	var turn := 1.6 if hand == Hand.LEFT else -3.2
 	var chest: RigidBody3D = parts["chest"]
 	chest.apply_torque_impulse(Vector3.UP * -turn * power)
 	parts["pelvis"].apply_torque_impulse(Vector3.UP * -turn * 0.5 * power)
@@ -336,6 +355,7 @@ func _add_glove_sensor(forearm: RigidBody3D, hand: int) -> void:
 	cs.position = GLOVE_OFFSET
 	a.add_child(cs)
 	forearm.add_child(a)
+	_glove_sensor.append(a)
 	a.body_entered.connect(_on_glove_touch.bind(hand))
 
 
@@ -444,7 +464,8 @@ func _update_arms(delta: float) -> void:
 		match _arm_phase[hand]:
 			ArmPhase.EXTEND:
 				_arm_time[hand] += delta
-				if _arm_time[hand] >= _arm_extend_len[hand]:
+				_check_curved_contact(hand)
+				if _arm_phase[hand] == ArmPhase.EXTEND and _arm_time[hand] >= _arm_extend_len[hand]:
 					_arm_phase[hand] = ArmPhase.RETRACT
 					_arm_time[hand] = 0.0
 			ArmPhase.RETRACT:
@@ -463,11 +484,16 @@ func _current_pose(delta: float) -> Dictionary:
 	var chest_yaw := 0.0
 	for hand in 2:
 		if _arm_phase[hand] == ArmPhase.EXTEND:
+			var kind: int = _arm_kind[hand]
 			var key := ("jab" if hand == Hand.LEFT else "cross") + ("_head" if _arm_target[hand] == Target.HEAD else "_body")
 			Poses.apply(pose, Poses.punch(key))
+			if kind != Punch.STRAIGHT:
+				Poses.apply(pose, Poses.power_turn(hand == Hand.LEFT, kind == Punch.HOOK, _arm_target[hand] == Target.BODY))
 			_aim_arm(pose, hand)
 			if _arm_target[hand] == Target.BODY:
 				dip = 0.08
+			elif kind == Punch.UPPERCUT and _arm_time[hand] < _arm_extend_len[hand] * 0.45:
+				dip = 0.06   # sink first, then drive up through the punch
 	# Walking: swing the legs while moving.
 	var speed := Vector2(parts["pelvis"].linear_velocity.x, parts["pelvis"].linear_velocity.z).length()
 	if speed > 0.15 and not is_down:
@@ -499,10 +525,45 @@ func _aim_arm(pose: Dictionary, hand: int) -> void:
 	var t := clampf(_arm_time[hand] / _arm_extend_len[hand] * 1.5, 0.0, 1.0)
 	var fist := start.lerp(end, 1.0 - pow(1.0 - t, 3.0))
 	var out := -1.0 if hand == Hand.LEFT else 1.0
-	var bases := _arm_ik(shoulder, fist, Vector3(out * 0.5, -1.0, 0.3))
+	var pole := Vector3(out * 0.5, -1.0, 0.3)
+	if _arm_kind[hand] != Punch.STRAIGHT:
+		fist = to_chest * _curved_fist(chest, hand)
+		if _arm_kind[hand] == Punch.HOOK:
+			pole = Vector3(out, 0.0, 0.2)
+		else:
+			pole = Vector3(out * 0.25, -1.0, 0.6)
+	var bases := _arm_ik(shoulder, fist, pole)
 	var side := "_l" if hand == Hand.LEFT else "_r"
 	pose["upper_arm" + side] = bases[0]
 	pose["forearm" + side] = bases[1]
+
+
+## Where the fist of a hook or uppercut should be right now (world space).
+## First it loads up (out to the side, or down low), then it whips along a
+## curve into the target. Drawn relative to the way he faces, not his chest,
+## because the chest is turning into the punch at the same time.
+func _curved_fist(chest: RigidBody3D, hand: int) -> Vector3:
+	var frame := Transform3D(_facing, get_center())
+	var inv := frame.affine_inverse()
+	var aim: Vector3 = inv * opponent.get_aim_point(_arm_target[hand])
+	var start: Vector3 = inv * (Transform3D(chest.global_basis.orthonormalized(), chest.global_position) * _punch_start[hand])
+	var out := -1.0 if hand == Hand.LEFT else 1.0
+	var load_point: Vector3
+	var bend: Vector3
+	var end: Vector3
+	if _arm_kind[hand] == Punch.HOOK:
+		load_point = Vector3(out * 0.46, aim.y - 0.04, start.z - 0.04)
+		bend = Vector3(out * 0.44, aim.y + 0.02, aim.z - 0.02)
+		end = aim + Vector3(-out * 0.22, 0.0, 0.0)
+	else:
+		load_point = Vector3(out * 0.12, aim.y - 0.40, start.z - 0.10)
+		bend = Vector3(out * 0.04, aim.y - 0.04, aim.z + 0.34)
+		end = aim + Vector3(0.0, 0.08, -0.04)
+	var t: float = clampf(_arm_time[hand] / _arm_extend_len[hand], 0.0, 1.0)
+	if t < LOAD_UP:
+		return frame * start.lerp(load_point, t / LOAD_UP)
+	var s := minf((t - LOAD_UP) / 0.35, 1.0)
+	return frame * load_point.lerp(bend, s).lerp(bend.lerp(end, s), s)
 
 
 ## Two-bone IK. Returns [upper arm basis relative to the chest, forearm basis
@@ -634,7 +695,7 @@ func _drive_joints(pose: Dictionary, delta: float) -> void:
 				if _arm_phase[hand] == ArmPhase.EXTEND:
 					omega = 55.0
 					grip = 160.0 if b.name.begins_with("forearm") else 110.0
-					max_speed = (28.0 if hand == Hand.LEFT else 34.0) * lerpf(0.7, 1.0, stamina / 100.0) * hand_speed
+					max_speed = (28.0 if hand == Hand.LEFT and _arm_kind[hand] == Punch.STRAIGHT else 34.0) * lerpf(0.7, 1.0, stamina / 100.0) * hand_speed
 				elif _arm_phase[hand] == ArmPhase.RETRACT:
 					omega = 30.0
 					grip = 90.0
@@ -709,6 +770,15 @@ func _store_glove_velocity() -> void:
 
 # ---------------------------------------------------------------- hitting
 
+## A glove that was already touching him when the swing starts never "enters"
+## again, so hooks and uppercuts check what they touch on every step.
+func _check_curved_contact(hand: int) -> void:
+	if _arm_kind[hand] == Punch.STRAIGHT or _arm_hit_done[hand] or _arm_time[hand] < _arm_extend_len[hand] * LOAD_UP:
+		return
+	for body in _glove_sensor[hand].get_overlapping_bodies():
+		_on_glove_touch(body, hand)
+
+
 func _on_glove_touch(other: Node, hand: int) -> void:
 	if _arm_hit_done[hand] or _arm_phase[hand] == ArmPhase.IDLE:
 		return
@@ -725,7 +795,16 @@ func _on_glove_touch(other: Node, hand: int) -> void:
 		other_vel = (other as RigidBody3D).linear_velocity
 	var rel_v: Vector3 = _glove_vel[hand] - other_vel
 	var speed := rel_v.length()
+	# Brushing his guard while winding up a hook or uppercut isn't the punch
+	# landing: keep swinging (see _check_curved_contact).
+	if _arm_kind[hand] != Punch.STRAIGHT and _arm_phase[hand] == ArmPhase.EXTEND:
+		if _arm_time[hand] < _arm_extend_len[hand] * LOAD_UP or speed <= DAMAGE_SPEED_FLOOR:
+			return
 	var raw := maxf(speed - DAMAGE_SPEED_FLOOR, 0.0) * DAMAGE_PER_SPEED * power
+	if _arm_kind[hand] == Punch.HOOK:
+		raw *= HOOK_WEIGHT
+	elif _arm_kind[hand] == Punch.UPPERCUT:
+		raw *= UPPERCUT_WEIGHT
 	# Once the glove meets something, the punch is over: snap the hand back
 	# instead of letting the arm fold up against what it hit.
 	_arm_hit_done[hand] = true
@@ -735,7 +814,7 @@ func _on_glove_touch(other: Node, hand: int) -> void:
 	if raw <= 0.0:
 		return
 	var info := {
-		"attacker": self, "hand": hand, "zone": zone, "speed": speed,
+		"attacker": self, "hand": hand, "kind": _arm_kind[hand], "zone": zone, "speed": speed,
 		"raw": raw, "dir": rel_v.normalized(), "body": other,
 		"point": get_glove_position(hand), "counter": false,
 	}

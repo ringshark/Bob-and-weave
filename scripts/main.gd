@@ -144,6 +144,7 @@ func _start_fight(human: bool, them := {}) -> void:
 		ai.setup(blue, red, float(options.get("skill", them.get("skill", 0.5))))
 		ai.jab_share = them.get("jabs", ai.jab_share)
 		ai.body_share = them.get("body", ai.body_share)
+		ai.power_share = them.get("hooks", ai.power_share)
 		ai.work_rate = them.get("work", ai.work_rate)
 	fight = Fight.new()
 	fight.rounds = int(options.get("rounds", "1"))
@@ -186,8 +187,8 @@ func _start_bag() -> void:
 
 func _controls_hint() -> String:
 	if DisplayServer.is_touchscreen_available():
-		return "Left thumb: move.  Touch right side: punch (inner = jab, outer = cross, high = head, low = body).  Hold COVER: cover up."
-	return "WASD: move.  J: jab.  K: cross.  Shift + J/K: to the body.  Hold Space: cover up."
+		return "Left thumb: move.  Right thumb: flick up = jab / cross, sideways = hook, down = uppercut.  Flick from low down = body.  Hold COVER: block."
+	return "WASD: move.  J K: jab, cross.  U I: hooks.  N M: uppercuts.  Shift: to the body.  Hold Space: cover up."
 
 
 func _start_menu() -> void:

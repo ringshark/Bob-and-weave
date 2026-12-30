@@ -32,11 +32,19 @@ changing the game: in Godot, **Project > Export**, pick **Web**, click
 | Action | Keyboard | iPhone (hold it sideways) |
 |---|---|---|
 | Step in, out, circle | W A S D or arrows | Drag your left thumb on the left side |
-| Jab (left hand) | J | Touch the inner half of the right side (it fires the moment you touch) |
-| Cross (right hand) | K | Touch the outer half of the right side |
-| To the body | hold Shift with J or K | Tap low instead of high |
-| Cover up | hold Space | Hold the COVER pad at the bottom middle |
+| Jab / cross | J / K | Flick your right thumb up-left / up-right (a plain tap is a jab) |
+| Left / right hook | U / I | Flick left / right |
+| Left / right uppercut | N / M | Flick down-left / down-right |
+| To the body | hold Shift with a punch | Start the flick low on the screen |
+| Block | hold Space | Hold the COVER pad at the bottom middle |
 | Help him up when down | any key | Tap fast |
+
+The right thumb works like the right stick in Fight Night Champion. You can
+keep it down and flick again after sliding back to where it started.
+
+A game controller works too: left stick moves, right stick flicks punches,
+left trigger aims them at the body, right trigger blocks, and X / Y / A / B
+are jab / cross / left hook / right hook. The menus still need a tap or mouse.
 
 ## What's in it
 
