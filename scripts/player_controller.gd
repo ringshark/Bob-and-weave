@@ -6,6 +6,7 @@ extends Node
 ##   W A S D or arrow keys: step in, out and circle
 ##   J: jab   K: cross   U / I: left / right hook   N / M: left / right uppercut
 ##   hold Shift with a punch: to the body      hold Space: cover up
+##   while covering, the move keys (or stick) lean instead of walking
 ## Game controller, laid out like Fight Night Champion:
 ##   left stick: move      right stick: flick to punch (see stick_punch below)
 ##   left trigger: punch to the body      right trigger: block
@@ -114,8 +115,11 @@ func _physics_process(delta: float) -> void:
 	var m := key_move if key_move != Vector2.ZERO else touch.move
 	if m == Vector2.ZERO and pad_move.length() > 0.2:
 		m = pad_move
-	boxer.move_input = m.limit_length(1.0)
 	boxer.cover_input = Input.is_physical_key_pressed(KEY_SPACE) or touch.cover or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.4
+	# Holding cover turns the move stick into a lean stick, like Fight Night.
+	m = m.limit_length(1.0)
+	boxer.move_input = Vector2.ZERO if boxer.cover_input else m
+	boxer.lean_input = m if boxer.cover_input else Vector2.ZERO
 	# A punch pressed a moment too early still comes out (input buffering).
 	if not _buffer.is_empty():
 		_buffer_age += delta

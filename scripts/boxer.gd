@@ -15,6 +15,7 @@ extends Node3D
 
 signal landed_hit(info: Dictionary)
 signal got_hit(info: Dictionary)
+signal slipped                  # leaned out of the way of a punch
 signal knocked_down
 signal got_up
 
@@ -35,7 +36,7 @@ const MOVE_SPEED := 1.7         # walking speed (metres per second)
 const PUNCH_EXTEND_TIME := 0.19 # seconds for a fresh punch to reach full length
 const PUNCH_RETRACT_TIME := 0.18
 const DAMAGE_SPEED_FLOOR := 3.5 # glove speeds below this (m/s) do no damage
-const DAMAGE_PER_SPEED := 2.0   # damage per m/s above the floor
+const DAMAGE_PER_SPEED := 2.6   # damage per m/s above the floor
 const LOAD_UP := 0.35           # share of a hook or uppercut spent winding up
 const HOOK_WEIGHT := 0.9        # weights to balance the punches against each other:
 const UPPERCUT_WEIGHT := 1.5    # hooks swing fastest, uppercuts travel the shortest way
@@ -45,6 +46,13 @@ const CROSS_COST := 7.0
 const HOOK_COST := 7.0
 const UPPERCUT_COST := 8.0
 const COVER_COST_PER_SEC := 3.0
+
+# Leaning and counters.
+const LEAN_SPEED := 12.0        # how quickly he leans over and comes back
+const READ_SPEED := 3.0         # how quickly the other man re-aims at a head that moved
+const COUNTER_WINDOW := 0.6     # seconds to hit back after a block or a slip
+const COUNTER_BLOCK := 1.35     # extra damage when countering off a block
+const COUNTER_SLIP := 1.6       # and off a slip, which is harder to do
 
 @export var team := 0
 @export var display_name := "Boxer"
@@ -61,6 +69,7 @@ var chin := 1.0
 ## What the controller (player or computer) wants this frame.
 var move_input := Vector2.ZERO   # x = step right(+)/left(-), y = step in(+)/out(-)
 var cover_input := false
+var lean_input := Vector2.ZERO   # while covering: x = lean right(+)/left(-), y = duck forward(+)/lean back(-)
 var controls_enabled := true
 ## While the other boxer is down, back away from him (to a neutral spot).
 var retreat_from: Node3D = null
@@ -92,6 +101,12 @@ var _target_xz := Vector2.ZERO
 var _arm_phase := [ArmPhase.IDLE, ArmPhase.IDLE]
 var _arm_time := [0.0, 0.0]
 var _arm_target := [Target.HEAD, Target.HEAD]
+var _lean := Vector2.ZERO        # how far he is leaning right now
+var _seen_offset := [Vector3.ZERO, Vector3.ZERO]   # where others think his head and chest are
+var _arm_aim_offset := [Vector3.ZERO, Vector3.ZERO]
+var _arm_counter := [1.0, 1.0]
+var _counter_time := 0.0
+var _counter_bonus := 1.0
 var _glove_sensor: Array[Area3D] = []
 var _arm_kind := [Punch.STRAIGHT, Punch.STRAIGHT]
 var _arm_extend_len := [PUNCH_EXTEND_TIME, PUNCH_EXTEND_TIME]
@@ -191,6 +206,12 @@ func throw_punch(hand: int, target: int, kind: int = Punch.STRAIGHT) -> bool:
 	_arm_kind[hand] = kind
 	_arm_hit_done[hand] = false
 	_glove_peak[hand] = 0.0
+	# Commit to where his head (or body) seems to be. If he leans away after
+	# this, the punch sails past.
+	if opponent is Boxer:
+		_arm_aim_offset[hand] = (opponent as Boxer)._seen_offset[target]
+	_arm_counter[hand] = _counter_bonus if _counter_time > 0.0 else 1.0
+	_counter_time = 0.0
 	var chest_xf := Transform3D(parts["chest"].global_basis.orthonormalized(), parts["chest"].global_position)
 	_punch_start[hand] = chest_xf.affine_inverse() * get_glove_position(hand)
 	stamina = maxf(stamina - cost / cardio, 0.0)
@@ -408,6 +429,7 @@ func _physics_process(delta: float) -> void:
 		_relax[k] = maxf(_relax[k] - delta, 0.0)
 	_update_facing()
 	_update_stamina(delta)
+	_update_lean(delta)
 	_update_daze(delta)
 	_update_arms(delta)
 	var pose := _current_pose(delta)
@@ -445,6 +467,35 @@ func _update_stamina(delta: float) -> void:
 	_strength = lerpf(0.62, 1.0, stamina / 100.0)
 
 
+func _update_lean(delta: float) -> void:
+	_counter_time = maxf(_counter_time - delta, 0.0)
+	var want := lean_input.limit_length(1.0) if is_covering else Vector2.ZERO
+	_lean = _lean.lerp(want, 1.0 - exp(-LEAN_SPEED * delta))
+	for target in 2:
+		var real := get_aim_point(target) - get_center()
+		_seen_offset[target] = real if _clock < 0.5 else _seen_offset[target].lerp(real, 1.0 - exp(-READ_SPEED * delta))
+
+
+func is_leaning() -> bool:
+	return _lean.length() > 0.45
+
+
+func _open_counter(bonus: float) -> void:
+	_counter_time = COUNTER_WINDOW
+	_counter_bonus = bonus
+
+
+## A punch finished without touching anyone. If he was leaning out of its way,
+## that's a slip, and he has a moment to make the other man pay.
+func _punch_missed() -> void:
+	if not (opponent is Boxer):
+		return
+	var o := opponent as Boxer
+	if o.is_leaning() and not o.is_down and get_center().distance_to(o.get_center()) < 1.1:
+		o._open_counter(COUNTER_SLIP)
+		o.slipped.emit()
+
+
 func _update_daze(delta: float) -> void:
 	if is_down:
 		_down_time += delta
@@ -466,6 +517,8 @@ func _update_arms(delta: float) -> void:
 				_arm_time[hand] += delta
 				_check_curved_contact(hand)
 				if _arm_phase[hand] == ArmPhase.EXTEND and _arm_time[hand] >= _arm_extend_len[hand]:
+					if not _arm_hit_done[hand]:
+						_punch_missed()
 					_arm_phase[hand] = ArmPhase.RETRACT
 					_arm_time[hand] = 0.0
 			ArmPhase.RETRACT:
@@ -480,6 +533,9 @@ func _current_pose(delta: float) -> Dictionary:
 	if is_covering:
 		guard_name = "cover"
 	Poses.apply(pose, Poses.arms(guard_name))
+	Poses.add_lean(pose, _lean)
+	if is_covering and not is_leaning():   # leaning drops the gloves out of the way
+		_raise_guard(pose)
 	var dip := 0.0
 	var chest_yaw := 0.0
 	for hand in 2:
@@ -499,8 +555,22 @@ func _current_pose(delta: float) -> Dictionary:
 	if speed > 0.15 and not is_down:
 		_step_phase += delta * (6.0 + speed * 5.0)
 		Poses.add_walk(pose, _step_phase, clampf(speed / MOVE_SPEED, 0.0, 1.0), move_input)
-	pose["_dip"] = dip
+	pose["_dip"] = dip + 0.30 * maxf(_lean.y, 0.0) + 0.05 * absf(_lean.x)
 	return pose
+
+
+## Covering up: hold both gloves right in front of the face, close enough
+## together that a glove can't get between them, wherever the head is.
+func _raise_guard(pose: Dictionary) -> void:
+	var chest: RigidBody3D = parts["chest"]
+	var to_chest := Transform3D(chest.global_basis.orthonormalized(), chest.global_position).affine_inverse()
+	for hand in 2:
+		var out := -1.0 if hand == Hand.LEFT else 1.0
+		var glove := get_head_position() + _facing * Vector3(out * 0.12, 0.0, -0.11)
+		var bases := _arm_ik(_shoulder_in_chest[hand], to_chest * glove, Vector3(out * 0.35, -1.0, -0.2))
+		var side := "_l" if hand == Hand.LEFT else "_r"
+		pose["upper_arm" + side] = bases[0]
+		pose["forearm" + side] = bases[1]
 
 
 ## Straight punches: the fist travels along a straight line from the chin to
@@ -517,7 +587,7 @@ func _aim_arm(pose: Dictionary, hand: int) -> void:
 		return
 	var chest: RigidBody3D = parts["chest"]
 	var to_chest: Transform3D = Transform3D(chest.global_basis.orthonormalized(), chest.global_position).affine_inverse()
-	var aim: Vector3 = to_chest * opponent.get_aim_point(_arm_target[hand])
+	var aim: Vector3 = to_chest * _aim_world(hand)
 	var shoulder: Vector3 = _shoulder_in_chest[hand]
 	var start: Vector3 = _punch_start[hand]
 	var end := aim + (aim - start).normalized() * 0.15
@@ -545,7 +615,7 @@ func _aim_arm(pose: Dictionary, hand: int) -> void:
 func _curved_fist(chest: RigidBody3D, hand: int) -> Vector3:
 	var frame := Transform3D(_facing, get_center())
 	var inv := frame.affine_inverse()
-	var aim: Vector3 = inv * opponent.get_aim_point(_arm_target[hand])
+	var aim: Vector3 = inv * _aim_world(hand)
 	var start: Vector3 = inv * (Transform3D(chest.global_basis.orthonormalized(), chest.global_position) * _punch_start[hand])
 	var out := -1.0 if hand == Hand.LEFT else 1.0
 	var load_point: Vector3
@@ -590,6 +660,13 @@ func _arm_ik(shoulder: Vector3, target: Vector3, pole: Vector3) -> Array:
 	var upper := Basis(x_axis, y_axis, z_axis).orthonormalized()
 	var fore := Basis(Vector3.RIGHT, PI - elbow_inside)
 	return [upper, fore]
+
+
+## Where this punch is going: it follows him if he walks, but not if he leans.
+func _aim_world(hand: int) -> Vector3:
+	if opponent is Boxer:
+		return opponent.get_center() + _arm_aim_offset[hand]
+	return opponent.get_aim_point(_arm_target[hand])
 
 
 func get_aim_point(target: int) -> Vector3:
@@ -805,6 +882,7 @@ func _on_glove_touch(other: Node, hand: int) -> void:
 		raw *= HOOK_WEIGHT
 	elif _arm_kind[hand] == Punch.UPPERCUT:
 		raw *= UPPERCUT_WEIGHT
+	raw *= _arm_counter[hand]
 	# Once the glove meets something, the punch is over: snap the hand back
 	# instead of letting the arm fold up against what it hit.
 	_arm_hit_done[hand] = true
@@ -816,7 +894,7 @@ func _on_glove_touch(other: Node, hand: int) -> void:
 	var info := {
 		"attacker": self, "hand": hand, "kind": _arm_kind[hand], "zone": zone, "speed": speed,
 		"raw": raw, "dir": rel_v.normalized(), "body": other,
-		"point": get_glove_position(hand), "counter": false,
+		"point": get_glove_position(hand), "counter": _arm_counter[hand] > 1.0,
 	}
 	if target_node and target_node.has_method("receive_hit"):
 		target_node.receive_hit(info)
@@ -843,6 +921,7 @@ func receive_hit(info: Dictionary) -> void:
 	match zone:
 		"guard":
 			dmg = raw * 0.08
+			_open_counter(COUNTER_BLOCK)
 			stamina = maxf(stamina - raw * 0.25, 0.0)
 		"head":
 			dmg = raw * 1.3

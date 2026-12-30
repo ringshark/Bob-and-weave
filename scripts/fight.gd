@@ -34,6 +34,8 @@ func setup(r: Boxer, b: Boxer, h: Hud, cam: CameraRig) -> void:
 	for bx in [red, blue]:
 		bx.knocked_down.connect(_on_knockdown.bind(bx))
 		bx.got_hit.connect(_on_hit)
+	if red_is_human:
+		red.slipped.connect(func(): hud.show_popup("SLIPPED!"))
 	_start_round()
 
 
@@ -64,6 +66,8 @@ func _on_hit(info: Dictionary) -> void:
 		HitFx.instance.show_hit(info.point, info.zone, strength, by_you)
 	if victim == red and red_is_human and info.zone != "guard":
 		hud.flash_hurt(strength)
+	if red_is_human and info.counter and info.zone != "guard":
+		hud.show_popup("COUNTER!" if info.attacker == red else "YOU GOT COUNTERED")
 	if rig:
 		if victim == red:
 			rig.shake(0.12 + strength * 0.6)

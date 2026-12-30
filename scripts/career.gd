@@ -35,14 +35,14 @@ const LADDER := [
 		"name": "Teo Vance", "nick": "Quicksilver",
 		"style": "Fast jab, busy feet. His chin is the weak spot.",
 		"power": 4, "speed": 7, "stamina": 6, "chin": 3,
-		"skill": 0.45, "jabs": 0.8, "body": 0.2, "hooks": 0.25, "work": 1.15,
+		"skill": 0.35, "jabs": 0.8, "body": 0.2, "hooks": 0.25, "work": 1.05,
 		"trunks": Color(0.75, 0.75, 0.78), "gloves": Color(0.1, 0.55, 0.6), "skin": Color(0.55, 0.38, 0.27),
 	},
 	{
 		"name": "Marcus Bell", "nick": "Granite",
 		"style": "The champion. Hard to hurt, works the body.",
 		"power": 7, "speed": 6, "stamina": 7, "chin": 8,
-		"skill": 0.7, "jabs": 0.6, "body": 0.4, "hooks": 0.4, "work": 1.0,
+		"skill": 0.6, "jabs": 0.6, "body": 0.4, "hooks": 0.4, "work": 1.0,
 		"trunks": Color(0.7, 0.1, 0.1), "gloves": Color(0.8, 0.08, 0.08), "skin": Color(0.45, 0.31, 0.22),
 	},
 ]

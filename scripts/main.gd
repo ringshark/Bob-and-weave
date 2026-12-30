@@ -187,8 +187,8 @@ func _start_bag() -> void:
 
 func _controls_hint() -> String:
 	if DisplayServer.is_touchscreen_available():
-		return "Left thumb: move.  Right thumb: flick up = jab / cross, sideways = hook, down = uppercut.  Flick from low down = body.  Hold COVER: block."
-	return "WASD: move.  J K: jab, cross.  U I: hooks.  N M: uppercuts.  Shift: to the body.  Hold Space: cover up."
+		return "Left thumb: move.  Right thumb: flick up = jab / cross, sideways = hook, down = uppercut.  Flick from low down = body.  Hold COVER: block, and lean with your left thumb."
+	return "WASD: move.  J K: jab, cross.  U I: hooks.  N M: uppercuts.  Shift: to the body.  Hold Space: block (WASD leans)."
 
 
 func _start_menu() -> void:

@@ -36,11 +36,16 @@ changing the game: in Godot, **Project > Export**, pick **Web**, click
 | Left / right hook | U / I | Flick left / right |
 | Left / right uppercut | N / M | Flick down-left / down-right |
 | To the body | hold Shift with a punch | Start the flick low on the screen |
-| Block | hold Space | Hold the COVER pad at the bottom middle |
+| Block | hold Space | Hold the COVER pad in the bottom right corner |
+| Lean (slip, duck, pull back) | hold Space + W A S D | Hold COVER and push your left thumb |
 | Help him up when down | any key | Tap fast |
 
 The right thumb works like the right stick in Fight Night Champion. You can
 keep it down and flick again after sliding back to where it started.
+
+**Counters:** lean out of the way of a punch, or block it, then hit back within
+about half a second. The punch does extra damage (more after a slip) and shows
+COUNTER. Keep your head moving: a lean you hold for too long gets found.
 
 A game controller works too: left stick moves, right stick flicks punches,
 left trigger aims them at the body, right trigger blocks, and X / Y / A / B
@@ -64,7 +69,9 @@ Damage comes from how fast the glove is moving when it lands (light taps do
 nothing). Head shots rock a boxer (wobble), and another big one drops him.
 Damage to the head builds up all fight. Punching and covering up cost
 stamina; a tired boxer's punches and guard get slower and weaker. Covering
-up blocks punches, but a guard held too long starts to sag.
+up blocks straights and uppercuts; hooks can get round it, and a guard held
+too long starts to sag. Slip sideways against straights, duck under hooks,
+or pull back from anything.
 
 ## Where things are
 

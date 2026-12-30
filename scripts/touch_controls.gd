@@ -8,7 +8,8 @@ extends Control
 ##   down = uppercut. Flick toward the left for the left hand, right for the
 ##   right hand. Lift off or slide back to throw the next one. A plain tap is
 ##   a jab. Start the flick high for the head, low for the body.
-##   Cover up: hold the COVER pad at the bottom middle.
+##   Cover up: hold the COVER pad in the bottom right corner. While it is
+##   held, the left thumb leans him instead of walking.
 ## Distances are measured in millimetres so the stick feels the same on
 ## every phone.
 
@@ -62,7 +63,7 @@ func _update_scale() -> void:
 
 func _cover_pad_center() -> Vector2:
 	var view := get_viewport_rect().size
-	return Vector2(view.x * 0.5, view.y - COVER_PAD_MM * _px_per_mm * 1.4)
+	return view - Vector2(1.7, 1.4) * COVER_PAD_MM * _px_per_mm
 
 
 func _on_cover_pad(pos: Vector2) -> bool:
@@ -192,7 +193,7 @@ func _draw() -> void:
 	_word(Vector2(view.x * 0.91, view.y * BODY_LINE + 22), "BODY", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, text)
 	var ring := STICK_RADIUS_MM * _px_per_mm * 0.6
 	if _sticks.is_empty():
-		var c := Vector2(view.x * 0.79, view.y * 0.80)
+		var c := Vector2(view.x * 0.79, view.y * 0.375)
 		_ring(c, ring, faint, 3.0)
 		for g in [["JAB", -1, -1], ["CROSS", 1, -1], ["HOOK", -1, 0], ["HOOK", 1, 0], ["UPPER", -1, 1], ["UPPER", 1, 1]]:
 			var at := c + Vector2(g[1] * (ring + 42.0) * (1.0 if g[2] == 0 else 0.72), g[2] * (ring * 0.8 + 8.0) + 7.0)
@@ -218,4 +219,4 @@ func _draw() -> void:
 		var knob := _left_origin + (_left_pos - _left_origin).limit_length(r)
 		draw_circle(knob, r * 0.35, Color(0, 0, 0, 0.35))
 	else:
-		_word(Vector2(view.x * 0.03, view.y * 0.95), "MOVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
+		_word(Vector2(view.x * 0.03, view.y * 0.95), "LEAN" if cover else "MOVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)

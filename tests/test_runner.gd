@@ -82,7 +82,7 @@ func _physics_process(delta: float) -> void:
 		_done["kd"] = true
 		main.blue.daze = 95.0
 		main.blue.head_damage = float(main.options.get("hd", "0"))
-		main.blue.receive_hit({"attacker": main.red, "hand": 1, "zone": "head", "raw": 12.0, "dir": Vector3(0, 0, -1), "body": main.blue.parts["head"], "point": main.blue.get_head_position(), "speed": 6.0})
+		main.blue.receive_hit({"attacker": main.red, "hand": 1, "zone": "head", "raw": 12.0, "dir": Vector3(0, 0, -1), "body": main.blue.parts["head"], "point": main.blue.get_head_position(), "speed": 6.0, "counter": false})
 	if _test == "fxdemo":
 		for k in [[3.0, "head", 0.8], [3.6, "body", 0.5], [4.2, "guard", 0.3]]:
 			if not _done.has(k[0]) and _t >= k[0]:
@@ -92,6 +92,17 @@ func _physics_process(delta: float) -> void:
 				main.hud.flash_hurt(0.6)
 	if _test == "touch":
 		_touch_script()
+	if main.options.has("lean") and main.blue:
+		# Blue leans just after each punch starts: --lean=left/right/back/duck/hold
+		var way: Dictionary = {"left": Vector2(-1, 0), "right": Vector2(1, 0), "back": Vector2(0, -1), "duck": Vector2(0, 1), "hold": Vector2(-1, 0), "none": Vector2.ZERO}
+		var in_cycle := fposmod(_t, 0.75)
+		main.blue.cover_input = main.options.lean != "none" or in_cycle > 0.4 or in_cycle < 0.3
+		main.blue.lean_input = way[main.options.lean] if main.options.lean == "hold" or in_cycle > 0.65 or in_cycle < 0.25 else Vector2.ZERO
+		if not _done.has("slips"):
+			_done["slips"] = true
+			main.blue.slipped.connect(func(): _slips += 1)
+	if _test == "counter" and main.blue:
+		_counter_script()
 	if _test == "spar":
 		# red walks to range and jabs/crosses at the head of an idle blue.
 		var d: float = (main.blue.get_center() - main.red.get_center()).length()
@@ -258,6 +269,7 @@ func _summary() -> void:
 	print("  per part ", pe)
 	print("  max daze ", _max_daze)
 	print("  zones ", _zone_counts)
+	print("  slips %d of %d punches" % [_slips, main.red.punches_thrown if main.red else 0])
 	var heads := 0
 	for k in _zone_counts:
 		if k.ends_with(":head"):
@@ -306,6 +318,10 @@ func _touch_script() -> void:
 		4.68: func(): _say_punch("plain tap (want left hand, straight, head)"),
 		5.5: func(): _touch(2, pad, true),
 		5.8: func(): print("touch: holding cover pad -> covering=%s thrown=%d" % [b.is_covering, b.punches_thrown]),
+		5.82: func(): _touch(0, Vector2(v.x * 0.2, v.y * 0.7), true),
+		5.84: func(): _drag(0, Vector2(v.x * 0.2 - 90, v.y * 0.7)),
+		5.88: func(): print("touch: cover + left thumb left -> lean=%s move=%s (want lean left, no walking)" % [str(b.lean_input), str(b.move_input)]),
+		5.89: func(): _touch(0, Vector2(v.x * 0.2 - 90, v.y * 0.7), false),
 		5.9: func(): _touch(2, pad, false),
 		6.0: func(): print("touch: let go of cover -> covering=%s" % b.is_covering),
 	}
@@ -340,3 +356,31 @@ func _say_punch(what: String) -> void:
 			print("touch: %s -> %s, %s" % [what, TouchControls.PUNCH_NAMES[b._arm_kind[hand]][hand], ["head", "body"][b._arm_target[hand]]])
 			return
 	print("touch: %s -> NOTHING" % what)
+
+
+var _slips := 0
+## Blue blocks (then slips) a red punch and hits back: is the reply a counter?
+func _counter_script() -> void:
+	var red: Boxer = main.red
+	var blue: Boxer = main.blue
+	var d: float = (blue.get_center() - red.get_center()).length()
+	red.move_input = Vector2(0, clampf((d - 0.85) * 3.0, -1, 1))
+	if not _done.has("cs"):
+		_done["cs"] = true
+		blue.landed_hit.connect(func(i): print("counter test: %.2f blue lands, counter=%s raw=%.1f" % [_t, i.counter, i.raw]))
+		red.landed_hit.connect(func(i): print("counter test: %.2f red lands on %s" % [_t, i.zone]))
+		blue.slipped.connect(func(): print("counter test: %.2f blue slips" % _t))
+	var steps := {
+		3.5: func(): blue.throw_punch(1, 0),
+		5.0: func(): blue.cover_input = true,
+		5.3: func(): red.throw_punch(1, 0),
+		5.6: func(): blue.cover_input = false; blue.throw_punch(1, 0),
+		7.0: func(): blue.cover_input = true,
+		7.2: func(): blue.lean_input = Vector2(-1, 0),
+		7.3: func(): red.throw_punch(1, 0),
+		7.65: func(): blue.cover_input = false; blue.lean_input = Vector2.ZERO; blue.throw_punch(1, 0),
+	}
+	for k in steps:
+		if not _done.has(k) and _t >= k:
+			_done[k] = true
+			steps[k].call()

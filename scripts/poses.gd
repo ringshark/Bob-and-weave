@@ -62,6 +62,14 @@ static func power_turn(left: bool, hook: bool, body: bool) -> Dictionary:
 	return out
 
 
+## Leaning while covered up: sideways to slip, forward to duck, or back.
+static func add_lean(pose: Dictionary, lean: Vector2) -> void:
+	var pitch := (-16.0 if lean.y > 0.0 else -20.0) * lean.y
+	pose["chest"] += Vector3(pitch, 0, -23.0 * lean.x)
+	pose["pelvis"] += Vector3(pitch * 0.35, 0, -14.0 * lean.x)
+	pose["head"] += Vector3(-pitch * 0.7, 0, 10.0 * lean.x)
+
+
 static func add_walk(pose: Dictionary, phase: float, amount: float, move: Vector2) -> void:
 	# Swing the legs in turn so the boxer steps instead of gliding.
 	var swing := 20.0 * amount
