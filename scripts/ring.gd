@@ -126,13 +126,13 @@ func _build_ropes() -> void:
 func _build_lights() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-62, 30, 0)
-	sun.light_energy = 1.1
+	sun.light_energy = 0.75
 	sun.shadow_enabled = true
 	add_child(sun)
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0, 4.5, 0)
 	fill.omni_range = 9.0
-	fill.light_energy = 1.4
+	fill.light_energy = 0.6
 	add_child(fill)
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
@@ -140,7 +140,7 @@ func _build_lights() -> void:
 	e.background_color = Color(0.03, 0.03, 0.05)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.55, 0.55, 0.62)
-	e.ambient_light_energy = 0.6
+	e.ambient_light_energy = 0.55
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.environment = e
 	add_child(env)

@@ -60,6 +60,9 @@ const COUNTER_SLIP := 1.6       # and off a slip, which is harder to do
 @export var trunks_color := Color(0.15, 0.25, 0.75)
 @export var glove_color := Color(0.80, 0.08, 0.08)
 
+## Off = show the simple physics shapes instead of the character model.
+var show_character := true
+
 ## Fight stats, trained in career mode (see career.gd). 1.0 = average.
 var power := 1.0
 var hand_speed := 1.0
@@ -141,6 +144,13 @@ func setup(spawn_position: Vector3, face_toward: Vector3) -> void:
 	_sway_seed = randf() * 100.0
 	_spawn_xf = Transform3D(_spawn_basis, spawn_position)
 	_build_body(_spawn_xf)
+	if show_character:
+		for body: RigidBody3D in parts.values():
+			for m in body.find_children("*", "MeshInstance3D", true, false):
+				m.queue_free()
+		var skin := BoxerSkin.new()
+		add_child(skin)
+		skin.setup(self)
 
 
 func get_center() -> Vector3:

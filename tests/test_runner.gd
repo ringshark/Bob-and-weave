@@ -117,6 +117,17 @@ func _physics_process(delta: float) -> void:
 				var g: Vector3 = main.red.get_glove_position(hand)
 				print("TRACE %.3f hand %d t=%.2f glove %s target %s speed %.1f" % [_t, hand, main.red._arm_time[hand] / main.red._arm_extend_len[hand],
 					str((inv * (g - main.red.get_center())).snapped(Vector3.ONE * 0.01)), str((inv * (main.blue.get_aim_point(main.red._arm_target[hand]) - main.red.get_center())).snapped(Vector3.ONE * 0.01)), main.red._glove_vel[hand].length()])
+	if main.options.has("closeup") and _t > 0.5:
+		# --closeup=<height>: a camera right in front of the opponent, for checking the character model.
+		if not _done.has("cam"):
+			var cam := Camera3D.new()
+			cam.fov = 40
+			main.add_child(cam)
+			_done["cam"] = cam
+		var at: Vector3 = main.blue.get_center()
+		at.y = float(main.options.closeup)
+		_done["cam"].look_at_from_position(at + main.blue.get_facing_basis() * Vector3(0.7, 0.05, -1.1), at)
+		_done["cam"].make_current()
 	if _test == "pd" and int(_t * 120) % 30 == 0:
 		var errs: Dictionary = main.red.debug_pose_errors()
 		var line := "%.2f" % _t

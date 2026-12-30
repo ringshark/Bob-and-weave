@@ -89,6 +89,7 @@ func _make_boxer(team: int, pos: Vector3, face: Vector3, trunks: Color, gloves: 
 	b.trunks_color = trunks
 	b.glove_color = gloves
 	b.skin_color = skin
+	b.show_character = not options.has("shapes")
 	if not stats.is_empty():
 		Career.apply_stats(b, stats)
 	add_child(b)
