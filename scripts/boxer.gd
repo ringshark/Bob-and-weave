@@ -46,7 +46,7 @@ const COVER_COST_PER_SEC := 3.0
 @export var trunks_color := Color(0.15, 0.25, 0.75)
 @export var glove_color := Color(0.80, 0.08, 0.08)
 
-## Fight stats (step 9 of the plan will make these trainable). 1.0 = average.
+## Fight stats, trained in career mode (see career.gd). 1.0 = average.
 var power := 1.0
 var hand_speed := 1.0
 var cardio := 1.0
@@ -634,7 +634,7 @@ func _drive_joints(pose: Dictionary, delta: float) -> void:
 				if _arm_phase[hand] == ArmPhase.EXTEND:
 					omega = 55.0
 					grip = 160.0 if b.name.begins_with("forearm") else 110.0
-					max_speed = (28.0 if hand == Hand.LEFT else 34.0) * power * lerpf(0.7, 1.0, stamina / 100.0) * hand_speed
+					max_speed = (28.0 if hand == Hand.LEFT else 34.0) * lerpf(0.7, 1.0, stamina / 100.0) * hand_speed
 				elif _arm_phase[hand] == ArmPhase.RETRACT:
 					omega = 30.0
 					grip = 90.0

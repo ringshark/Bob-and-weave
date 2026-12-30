@@ -160,7 +160,7 @@ func _end_round() -> void:
 		winner = red
 	elif blue.points > red.points + 3.0:
 		winner = blue
-	var sub := "Damage landed: you %d, CPU %d" % [int(red.points), int(blue.points)]
+	var sub := "Damage landed: you %d, %s %d" % [int(red.points), blue.display_name, int(blue.points)]
 	if winner == null:
 		_finish(null, "DRAW", sub)
 	else:
@@ -176,7 +176,7 @@ func _finish(winner: Boxer, how: String, sub: String) -> void:
 	if winner == red:
 		who = "You win" if red_is_human else "Red wins"
 	elif winner == blue:
-		who = "CPU wins" if red_is_human else "Blue wins"
+		who = blue.display_name + " wins" if red_is_human else "Blue wins"
 	match how:
 		"KO":
 			hud.show_banner("KNOCKOUT", who + " by KO. " + sub)

@@ -41,9 +41,15 @@ changing the game: in Godot, **Project > Export**, pick **Web**, click
 ## What's in it
 
 - **Menu**: two computer boxers spar behind it.
-- **Fight**: one 60-second round against the computer boxer. KO if he
-  doesn't beat the count of 10, TKO on three knockdowns, otherwise a decision
-  on damage landed.
+- **Career**: train in the gym, then fight up a ladder of four opponents. You
+  have four stats (power, speed, stamina, chin), each from 1 to 10. You get 2
+  training sessions to start, 2 more for a win and 1 for a loss or draw; each
+  session adds 1 to a stat. Beat all four to be champion. The career is saved
+  on the device (Safari can erase a website's saved data if you don't visit
+  for a while).
+- **Quick fight**: one 60-second round against an average computer boxer.
+  In every fight: KO if a boxer doesn't beat the count of 10, TKO on three
+  knockdowns, otherwise a decision on damage landed.
 - **Heavy bag**: practise punches; the number shows each punch's damage.
 
 Damage comes from how fast the glove is moving when it lands (light taps do
@@ -63,6 +69,8 @@ up blocks punches, but a guard held too long starts to sag.
 | `scripts/touch_controls.gd` | iPhone two-thumb controls |
 | `scripts/camera_rig.gd` | Over-the-shoulder camera and knockdown views |
 | `scripts/fight.gd` | Round clock, the count, KO and decision |
+| `scripts/career.gd` | Stats, training, record, saving, and the list of opponents |
+| `scripts/gym.gd` | The gym screen between fights |
 | `scripts/hud.gd` | Stamina bars, clock, messages |
 | `scripts/hit_fx.gd` | Hit freeze, thud sound, phone buzz |
 | `scripts/ring.gd`, `scripts/heavy_bag.gd` | The ring and the bag |
@@ -70,7 +78,7 @@ up blocks punches, but a guard held too long starts to sag.
 
 Good numbers to try changing first: `MOVE_SPEED`, `PUNCH_EXTEND_TIME`,
 `DAMAGE_SPEED_FLOOR` and the stamina costs at the top of `boxer.gd`, and the
-computer boxer's `skill` (0 to 1) in `main.gd`.
+opponents' numbers in `LADDER` at the top of `career.gd`.
 
 ## Automatic checks (optional)
 
@@ -82,4 +90,6 @@ godot --headless --path . --fixed-fps 60 -- --mode=fight --autoplay --test=fight
 
 runs a full computer-vs-computer round and prints punches, knockdowns and the
 result. `--mode=bag --test=punch --quit=8` prints punch speeds and damage on
-the bag.
+the bag. `--mode=gym --test=career --quit=1` checks training and saving, and
+`--mode=gym --test=flow --roundlen=3 --save=user://flow.cfg --quit=60` taps
+through gym, fight and back. `--save=` keeps tests away from your real career.

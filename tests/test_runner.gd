@@ -71,6 +71,11 @@ func _physics_process(delta: float) -> void:
 				_err_sum += errs[k]
 				_err_n += 1
 		_head_wobble += main.red.parts["head"].angular_velocity.length() * delta
+	if _test == "career" and not _done.has("career"):
+		_done["career"] = true
+		_career_checks()
+	if _test == "flow":
+		_flow_script()
 	if _test == "punch":
 		_punch_script()
 	if _test == "kd" and not _done.has("kd") and _t > 4.0:
@@ -114,6 +119,76 @@ func _physics_process(delta: float) -> void:
 
 
 var _done := {}
+
+
+## The whole career loop by finger taps: train, FIGHT, back to the gym.
+## Run with --mode=gym --test=flow --roundlen=3 --save=user://flow.cfg --quit=60
+static var _flow_step := 0
+
+func _flow_script() -> void:
+	if _t < 0.5:
+		return
+	match _flow_step:
+		0:
+			DirAccess.remove_absolute(main.options.save)
+			_flow_step = 1
+			Main.go("gym", get_tree())
+		1:
+			if _tap_button("Heavy bag  +1"):
+				_flow_step = 2
+		2:
+			if _t > 1.0 and _tap_button("FIGHT"):
+				_check("tapping a drill trains it", main.career.levels.power == 4)
+				_flow_step = 3
+		3:
+			if main.fight and _tap_button("Back to the gym"):
+				_check("FIGHT starts the career fight with trained stats", is_equal_approx(main.red.power, Career.multiplier(4)))
+				_flow_step = 4
+		4:
+			if main.fight == null and _t > 1.0:
+				var c: Career = main.career
+				_check("result is saved and you're back in the gym", c.wins + c.losses + c.draws == 1 and c.sessions >= 2)
+				DirAccess.remove_absolute(main.options.save)
+				_flow_step = 5
+				get_tree().quit()
+
+
+func _tap_button(text: String) -> bool:
+	for b in main.find_children("*", "Button", true, false):
+		if b.text == text and not b.disabled and not b.is_queued_for_deletion() and b.is_visible_in_tree() and b.size.x > 0:
+			var at: Vector2 = get_viewport().get_final_transform() * b.get_global_rect().get_center()
+			_touch(0, at, true)
+			_touch(0, at, false)
+			return true
+	return false
+
+
+## Training, results and saving, on a throwaway save file.
+func _career_checks() -> void:
+	var path := "user://career_test.cfg"
+	DirAccess.remove_absolute(path)
+	var c := Career.load_save(path)
+	_check("new career starts at level 3 with 2 sessions", c.levels.power == 3 and c.sessions == 2 and c.rung == 0)
+	_check("training adds a level", c.train("power") and c.levels.power == 4 and c.sessions == 1)
+	c.train("chin")
+	_check("no sessions, no training", not c.train("speed") and c.levels.speed == 3)
+	c.record_result("KO:red")
+	_check("a KO win moves up the ladder", c.rung == 1 and c.wins == 1 and c.knockouts == 1 and c.sessions == 2)
+	c.record_result("DECISION:blue")
+	c.record_result("DRAW:none")
+	_check("a loss or draw stays put", c.rung == 1 and c.losses == 1 and c.draws == 1 and c.sessions == 4)
+	var again := Career.load_save(path)
+	_check("save and load", again.levels == c.levels and again.rung == 1 and again.sessions == 4 and again.wins == 1)
+	for i in 3:
+		again.record_result("TKO:red")
+	_check("beating everyone makes you champion", again.is_champion() and again.next_opponent().name == "Marcus Bell")
+	again.start_over()
+	_check("start over wipes it", Career.load_save(path).rung == 0 and Career.load_save(path).levels.power == 3)
+	DirAccess.remove_absolute(path)
+
+
+func _check(what: String, ok: bool) -> void:
+	print("  %s  %s" % ["ok  " if ok else "FAIL", what])
 func _punch_script() -> void:
 	var steps := [[2.5, 0, 0], [3.5, 1, 0], [4.5, 0, 1], [5.5, 1, 1], [6.5, 0, 0], [6.7, 1, 0]]
 	for i in steps.size():

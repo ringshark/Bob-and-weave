@@ -16,6 +16,8 @@ var _popup_time := 0.0
 var _hurt: ColorRect
 var _hurt_time := 0.0
 var _banner_time := -1.0
+var _you: Boxer
+var _them: Boxer
 
 
 func _ready() -> void:
@@ -102,6 +104,35 @@ func flash_hurt(strength: float) -> void:
 	_hurt_time = maxf(_hurt_time, lerpf(0.2, 0.4, strength))
 
 
+## Whose stamina the two bars show. `them` is null on the heavy bag.
+func watch(you: Boxer, them: Boxer) -> void:
+	_you = you
+	_them = them
+	them_bars.visible = them != null
+	if them:
+		them_bars.title = them.display_name.to_upper()
+
+
+## A button in the middle of the screen, shown a moment after a fight ends so
+## a thumb that was still punching can't press it by accident.
+func show_continue(text: String, pressed: Callable) -> void:
+	await get_tree().create_timer(1.2).timeout
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", 30)
+	b.focus_mode = Control.FOCUS_NONE
+	b.anchor_left = 0.5
+	b.anchor_right = 0.5
+	b.anchor_top = 0.5
+	b.anchor_bottom = 0.5
+	b.offset_left = -180
+	b.offset_right = 180
+	b.offset_top = 10
+	b.offset_bottom = 96
+	b.pressed.connect(pressed)
+	add_child(b)
+
+
 func show_popup(text: String) -> void:
 	popup.text = text
 	_popup_time = 1.2
@@ -115,6 +146,10 @@ func set_clock(round_num: int, rounds: int, seconds: float) -> void:
 
 func _process(delta: float) -> void:
 	var dt := delta / maxf(Engine.time_scale, 0.0001)
+	if _you:
+		you_bars.set_values(_you.stamina, _you.stamina_long)
+	if _them:
+		them_bars.set_values(_them.stamina, _them.stamina_long)
 	if _banner_time > 0.0:
 		_banner_time -= dt
 		if _banner_time <= 0.0:
@@ -148,8 +183,8 @@ class StaminaBars extends Control:
 
 	func _draw() -> void:
 		var font := get_theme_default_font()
-		var x := WIDTH - 60.0 if right_aligned else 0.0
-		draw_string(font, Vector2(x, 16), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
+		var align := HORIZONTAL_ALIGNMENT_RIGHT if right_aligned else HORIZONTAL_ALIGNMENT_LEFT
+		draw_string(font, Vector2(0, 16), title, align, WIDTH, 18, Color(1, 1, 1, 0.9))
 		var bar_y := 24.0
 		draw_rect(Rect2(0, bar_y, WIDTH, 14), Color(0, 0, 0, 0.55))
 		# Long-term stamina: the most the short bar can refill to.

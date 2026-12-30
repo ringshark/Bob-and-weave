@@ -6,6 +6,9 @@ extends Node
 var boxer: Boxer
 var foe: Node3D
 var skill := 0.5                # 0 = easy, 1 = hard
+var jab_share := 0.65           # how often a punch is a jab rather than a cross
+var body_share := 0.25          # how often he goes to the body
+var work_rate := 1.0            # higher = punches more often
 
 var _punch_timer := 1.0
 var _cover_timer := 0.0
@@ -82,13 +85,13 @@ func _physics_process(delta: float) -> void:
 		return
 	_punch_timer -= delta
 	if _punch_timer <= 0.0 and dist < 0.92 and _cover_timer <= 0.0:
-		var target := Boxer.Target.BODY if randf() < 0.25 else Boxer.Target.HEAD
-		if randf() < 0.65:
+		var target := Boxer.Target.BODY if randf() < body_share else Boxer.Target.HEAD
+		if randf() < jab_share:
 			boxer.throw_punch(Boxer.Hand.LEFT, target)
 			if randf() < 0.3 + 0.2 * skill:
 				_combo = [0.2, Boxer.Hand.RIGHT, Boxer.Target.HEAD]
 		else:
 			boxer.throw_punch(Boxer.Hand.RIGHT, target)
-		_punch_timer = randf_range(0.5, 1.4) / (0.6 + skill)
+		_punch_timer = randf_range(0.5, 1.4) / (0.6 + skill) / work_rate
 		if tired:
 			_punch_timer *= 2.0

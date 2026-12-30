@@ -1,7 +1,9 @@
+class_name Main
 extends Node3D
 ## Sets up the game: the ring, the boxers, the camera and the menu.
-## Modes: "menu" (two computer boxers spar behind the menu), "fight" (you vs
-## the computer, one round) and "bag" (practise on the heavy bag).
+## Modes: "menu" (two computer boxers spar behind the menu), "fight" (a quick
+## one-round fight), "gym" (career: train between fights), "career" (the next
+## fight on your career ladder) and "bag" (practise on the heavy bag).
 
 static var mode := ""
 
@@ -15,6 +17,7 @@ var red: Boxer
 var blue: Boxer
 var bag: HeavyBag
 var fight: Fight
+var career: Career
 var _game_time := 0.0
 
 
@@ -24,6 +27,10 @@ func _ready() -> void:
 		mode = options.get("mode", "menu")
 	if options.has("seed"):
 		seed(int(options["seed"]))
+	if mode == "gym":
+		_start_gym()
+		_start_test()
+		return
 	ring = Ring.new()
 	add_child(ring)
 	fx = HitFx.new()
@@ -32,10 +39,17 @@ func _ready() -> void:
 	match mode:
 		"fight":
 			_start_fight(not options.has("autoplay"))
+		"career":
+			career = _load_career()
+			_start_fight(not options.has("autoplay"), career.next_opponent())
 		"bag":
 			_start_bag()
 		_:
 			_start_menu()
+	_start_test()
+
+
+func _start_test() -> void:
 	if options.has("test"):
 		var runner = load("res://tests/test_runner.gd").new()
 		runner.main = self
@@ -54,21 +68,39 @@ static func go(new_mode: String, tree: SceneTree) -> void:
 	tree.reload_current_scene()
 
 
-func _make_boxer(team: int, pos: Vector3, face: Vector3, trunks: Color, gloves: Color, skin: Color, label: String) -> Boxer:
+## Tests pass --save=<file> so they never touch your real career.
+func _load_career() -> Career:
+	return Career.load_save(options.get("save", Career.SAVE_PATH))
+
+
+func _start_gym() -> void:
+	career = _load_career()
+	var gym := Gym.new()
+	add_child(gym)
+	gym.setup(career)
+	gym.fight_pressed.connect(Main_go.bind("career"))
+	gym.menu_pressed.connect(Main_go.bind("menu"))
+
+
+func _make_boxer(team: int, pos: Vector3, face: Vector3, trunks: Color, gloves: Color, skin: Color, label: String, stats := {}) -> Boxer:
 	var b := Boxer.new()
 	b.team = team
 	b.display_name = label
 	b.trunks_color = trunks
 	b.glove_color = gloves
 	b.skin_color = skin
+	if not stats.is_empty():
+		Career.apply_stats(b, stats)
 	add_child(b)
 	b.setup(pos, face)
 	return b
 
 
-func _spawn_pair() -> void:
-	red = _make_boxer(0, Vector3(0, 0, 1.1), Vector3(0, 0, -1), Color(0.12, 0.22, 0.7), Color(0.12, 0.2, 0.75), Color(0.78, 0.58, 0.44), "You")
-	blue = _make_boxer(1, Vector3(0, 0, -1.1), Vector3(0, 0, 1), Color(0.7, 0.1, 0.1), Color(0.8, 0.08, 0.08), Color(0.45, 0.31, 0.22), "CPU")
+## `them` is a ladder opponent in a career fight; empty for a quick fight.
+func _spawn_pair(them := {}) -> void:
+	var mine := {} if them.is_empty() else career.levels
+	red = _make_boxer(0, Vector3(0, 0, 1.1), Vector3(0, 0, -1), Color(0.12, 0.22, 0.7), Color(0.12, 0.2, 0.75), Color(0.78, 0.58, 0.44), "You", mine)
+	blue = _make_boxer(1, Vector3(0, 0, -1.1), Vector3(0, 0, 1), them.get("trunks", Color(0.7, 0.1, 0.1)), them.get("gloves", Color(0.8, 0.08, 0.08)), them.get("skin", Color(0.45, 0.31, 0.22)), them.get("name", "CPU"), them)
 	red.opponent = blue
 	blue.opponent = red
 
@@ -81,6 +113,7 @@ func _add_hud_and_camera(target: Node3D) -> void:
 		rig.view = CameraRig.View.SIDE
 	hud = Hud.new()
 	add_child(hud)
+	hud.watch(red, blue if target == blue else null)
 	hud.menu_pressed.connect(func(): Main_go("menu"))
 	touch = TouchControls.new()
 	hud.add_child(touch)
@@ -90,8 +123,8 @@ func Main_go(m: String) -> void:
 	go(m, get_tree())
 
 
-func _start_fight(human: bool) -> void:
-	_spawn_pair()
+func _start_fight(human: bool, them := {}) -> void:
+	_spawn_pair(them)
 	_add_hud_and_camera(blue)
 	if human:
 		var pc := PlayerController.new()
@@ -108,13 +141,28 @@ func _start_fight(human: bool) -> void:
 	if not options.has("blueidle"):
 		var ai := AiBoxer.new()
 		add_child(ai)
-		ai.setup(blue, red, float(options.get("skill", "0.5")))
+		ai.setup(blue, red, float(options.get("skill", them.get("skill", 0.5))))
+		ai.jab_share = them.get("jabs", ai.jab_share)
+		ai.body_share = them.get("body", ai.body_share)
+		ai.work_rate = them.get("work", ai.work_rate)
 	fight = Fight.new()
 	fight.rounds = int(options.get("rounds", "1"))
 	fight.round_length = float(options.get("roundlen", "60"))
 	fight.red_is_human = human
 	add_child(fight)
 	fight.setup(red, blue, hud, rig)
+	if not them.is_empty():
+		hud.show_banner("Round 1", "%s  \"%s\"" % [them.name, them.nick])
+		fight.finished.connect(_on_career_fight_over)
+
+
+func _on_career_fight_over(result: String) -> void:
+	var was_champion := career.is_champion()
+	career.record_result(result)
+	if career.is_champion() and not was_champion:
+		hud.show_banner("NEW CHAMPION", "You beat everyone on the ladder.")
+	hud.hint.text = ""
+	hud.show_continue("Back to the gym", Main_go.bind("gym"))
 
 
 func _start_bag() -> void:
@@ -124,7 +172,6 @@ func _start_bag() -> void:
 	red = _make_boxer(0, Vector3(0, 0, 0.78), Vector3.ZERO, Color(0.12, 0.22, 0.7), Color(0.12, 0.2, 0.75), Color(0.78, 0.58, 0.44), "You")
 	red.opponent = bag
 	_add_hud_and_camera(bag)
-	hud.them_bars.visible = false
 	hud.clock_label.text = "Heavy bag"
 	hud.hint.text = _controls_hint()
 	var pc := PlayerController.new()
@@ -164,8 +211,8 @@ func _start_menu() -> void:
 	box.anchor_bottom = 0.5
 	box.offset_left = 40
 	box.offset_right = 500
-	box.offset_top = -190
-	box.offset_bottom = 190
+	box.offset_top = -270
+	box.offset_bottom = 270
 	box.add_theme_constant_override("separation", 18)
 	layer.add_child(box)
 	var title := Label.new()
@@ -181,7 +228,7 @@ func _start_menu() -> void:
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.modulate = Color(1, 1, 1, 0.7)
 	box.add_child(sub)
-	for item in [["Fight (1 round vs CPU)", "fight"], ["Heavy bag practice", "bag"]]:
+	for item in [["Career", "gym"], ["Quick fight (1 round)", "fight"], ["Heavy bag practice", "bag"]]:
 		var b := Button.new()
 		b.text = item[0]
 		b.custom_minimum_size = Vector2(440, 86)
