@@ -171,7 +171,7 @@ func _start_bag() -> void:
 	bag = HeavyBag.new()
 	add_child(bag)
 	bag.setup(Vector3.ZERO)
-	red = _make_boxer(0, Vector3(0, 0, 0.78), Vector3.ZERO, Color(0.12, 0.22, 0.7), Color(0.12, 0.2, 0.75), Color(0.78, 0.58, 0.44), "You")
+	red = _make_boxer(0, Vector3(0, 0, 0.95), Vector3.ZERO, Color(0.12, 0.22, 0.7), Color(0.12, 0.2, 0.75), Color(0.78, 0.58, 0.44), "You")
 	red.opponent = bag
 	_add_hud_and_camera(bag)
 	hud.clock_label.text = "Heavy bag"

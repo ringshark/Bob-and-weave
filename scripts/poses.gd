@@ -39,16 +39,16 @@ static func punch(kind: String) -> Dictionary:
 	match kind:
 		"jab_head":
 			return {"upper_arm_l": Vector3(93, 0, 10), "forearm_l": Vector3(4, 0, 0),
-				"chest": Vector3(-6, -12, 0)}
+				"chest": Vector3(-13, -36, 0), "pelvis": Vector3(-4, -12, 0), "head": Vector3(10, 20, 0)}
 		"jab_body":
 			return {"upper_arm_l": Vector3(72, 0, 12), "forearm_l": Vector3(12, 0, 0),
-				"chest": Vector3(-22, -10, 0), "head": Vector3(16, 0, 0)}
+				"chest": Vector3(-26, -34, 0), "pelvis": Vector3(-6, -12, 0), "head": Vector3(18, 20, 0)}
 		"cross_head":
 			return {"upper_arm_r": Vector3(93, 0, -5), "forearm_r": Vector3(4, 0, 0),
-				"chest": Vector3(-10, 30, 0), "pelvis": Vector3(0, 10, 0)}
+				"chest": Vector3(-14, 38, 0), "pelvis": Vector3(-4, 16, 0), "head": Vector3(10, -20, 0)}
 		"cross_body":
 			return {"upper_arm_r": Vector3(72, 0, -6), "forearm_r": Vector3(12, 0, 0),
-				"chest": Vector3(-24, 26, 0), "pelvis": Vector3(0, 10, 0), "head": Vector3(16, 0, 0)}
+				"chest": Vector3(-28, 36, 0), "pelvis": Vector3(-6, 16, 0), "head": Vector3(18, -20, 0)}
 	return {}
 
 

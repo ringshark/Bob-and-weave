@@ -34,7 +34,7 @@ func _process(_d: float) -> void:
 	main.blue.head_damage = 0.0
 	red.stamina = 100.0
 	var gap: float = red.get_center().distance_to(main.blue.get_center())
-	main.touch.move = Vector2(0, clampf((gap - 0.82) * 4.0, -1.0, 1.0))
+	main.touch.move = Vector2(0, clampf((gap - 1.0) * 4.0, -1.0, 1.0))
 	if which >= combos.size():
 		return
 	var c: Array = combos[which]

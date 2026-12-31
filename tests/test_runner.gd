@@ -22,6 +22,7 @@ var _part_err := {}
 var _err_n := 0
 var _head_wobble := 0.0
 var _clip: Node
+var _range: Node
 
 
 func _ready() -> void:
@@ -46,6 +47,10 @@ func _ready() -> void:
 	for b in [main.red, main.blue]:
 		if b:
 			b.got_hit.connect(func(info): var key: String = "%s>%s:%s" % ["jab" if info.hand == 0 else "cross", "head" if info.attacker._arm_target[info.hand] == 0 else "body", info.body.name]; _zone_counts[key] = _zone_counts.get(key, 0) + 1; if main.options.has("printhits"): print("HIT t=%.2f %s part=%s dmg=%.1f glove_y=%.2f head_y=%.2f dist=%.2f" % [_t, info.zone, info.body.name, info.damage, info.point.y, info.victim.get_head_position().y, (info.point - info.victim.get_head_position()).length()]); _dmg.append(info.damage))
+	if o.has("range-log"):
+		_range = load("res://tests/range_check.gd").new()
+		_range.main = main
+		add_child(_range)
 	if _test == "combo":
 		var c: Node = load("res://tests/combo_check.gd").new()
 		c.main = main
@@ -294,6 +299,8 @@ func _log() -> void:
 func _summary() -> void:
 	if _clip:
 		_clip.report()
+	if _range:
+		_range.report()
 	print("SUMMARY t=%.1f min_pelvis_standing=%.3f max_part_speed=%.2f" % [_t, _min_pelvis, _max_speed])
 	for e in _events:
 		print("  event ", e)
@@ -412,7 +419,7 @@ func _counter_script() -> void:
 	var red: Boxer = main.red
 	var blue: Boxer = main.blue
 	var d: float = (blue.get_center() - red.get_center()).length()
-	red.move_input = Vector2(0, clampf((d - 0.85) * 3.0, -1, 1))
+	red.move_input = Vector2(0, clampf((d - 1.0) * 3.0, -1, 1))
 	if not _done.has("cs"):
 		_done["cs"] = true
 		blue.landed_hit.connect(func(i): print("counter test: %.2f blue lands, counter=%s raw=%.1f" % [_t, i.counter, i.raw]))

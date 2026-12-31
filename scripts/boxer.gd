@@ -36,7 +36,7 @@ const MOVE_SPEED := 1.7         # walking speed (metres per second)
 const PUNCH_EXTEND_TIME := 0.19 # seconds for a fresh punch to reach full length
 const PUNCH_RETRACT_TIME := 0.18
 const DAMAGE_SPEED_FLOOR := 3.5 # glove speeds below this (m/s) do no damage
-const DAMAGE_PER_SPEED := 2.6   # damage per m/s above the floor
+const DAMAGE_PER_SPEED := 1.75   # damage per m/s above the floor
 const DOUBLE_UP := 0.55         # how far back the hand must be to throw the same straight again
 const LOAD_UP := 0.35           # share of a hook or uppercut spent winding up
 const HOOK_WEIGHT := 0.9        # weights to balance the punches against each other:
@@ -47,6 +47,13 @@ const CROSS_COST := 7.0
 const HOOK_COST := 7.0
 const UPPERCUT_COST := 8.0
 const COVER_COST_PER_SEC := 3.0
+
+# Distance, in metres between the two men's hips.
+const SPACE := 1.02             # they drift apart to this when nobody is pressing
+const CROWD := 0.82             # as close as he can get by walking in
+const STEP_SHARE := 0.45        # the step is done by this share of the punch
+const LAND_AT := [0.86, 0.83, 0.80]     # best distance to land a straight, hook, uppercut
+const STEP_IN := [0.26, 0.22, 0.20]     # and how far each one can step in to get there
 
 # Leaning and counters.
 const LEAN_SPEED := 12.0        # how quickly he leans over and comes back
@@ -115,6 +122,8 @@ var _counter_bonus := 1.0
 var _glove_sensor: Array[Area3D] = []
 var _arm_kind := [Punch.STRAIGHT, Punch.STRAIGHT]
 var _arm_extend_len := [PUNCH_EXTEND_TIME, PUNCH_EXTEND_TIME]
+var _step_in := 0.0             # how fast this punch is stepping in (m/s)
+var _step_left := 0.0           # and for how many more seconds
 var _arm_hit_done := [false, false]
 var _arm_doubled := [false, false]   # thrown again before the hand got home
 var _glove_vel := [Vector3.ZERO, Vector3.ZERO]
@@ -134,7 +143,7 @@ var _punch_start: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 # After a hit, the part that was hit goes loose for a moment so the snap shows.
 var _relax := {"head": 0.0, "torso": 0.0, "arms": 0.0}
 
-const GLOVE_OFFSET := Vector3(0, -0.16, 0)   # glove centre, in forearm space
+const GLOVE_OFFSET := Vector3(0, -0.21, 0)   # glove centre, in forearm space
 
 
 func setup(spawn_position: Vector3, face_toward: Vector3) -> void:
@@ -240,6 +249,11 @@ func throw_punch(hand: int, target: int, kind: int = Punch.STRAIGHT) -> bool:
 		_arm_aim_offset[hand] = (opponent as Boxer)._seen_offset[target]
 	_arm_counter[hand] = _counter_bonus if _counter_time > 0.0 else 1.0
 	_counter_time = 0.0
+	# Step in just enough to land, if he is a little out of range.
+	var gap := _gap()
+	var need := clampf(gap - LAND_AT[kind] - (0.0 if opponent is Boxer else 0.05), 0.0, STEP_IN[kind])
+	_step_in = need / (_arm_extend_len[hand] * STEP_SHARE) if gap < LAND_AT[kind] + STEP_IN[kind] + 0.25 else 0.0
+	_step_left = _arm_extend_len[hand] * STEP_SHARE
 	var chest_xf := Transform3D(parts["chest"].global_basis.orthonormalized(), parts["chest"].global_position)
 	_punch_start[hand] = chest_xf.affine_inverse() * get_glove_position(hand)
 	stamina = maxf(stamina - cost / cardio, 0.0)
@@ -287,10 +301,10 @@ func _build_body(xf: Transform3D) -> void:
 
 	for side in ["l", "r"]:
 		var sx := -1.0 if side == "l" else 1.0
-		var ua := _make_part("upper_arm_" + side, xf, Vector3(0.23 * sx, 1.32, 0), 2.5, "guard")
-		_add_capsule(ua, 0.05, 0.30, Vector3.ZERO, "skin")
-		var fa := _make_part("forearm_" + side, xf, Vector3(0.23 * sx, 1.06, 0), 2.0, "guard")
-		_add_capsule(fa, 0.045, 0.22, Vector3(0, 0.03, 0), "skin")
+		var ua := _make_part("upper_arm_" + side, xf, Vector3(0.23 * sx, 1.31, 0), 2.5, "guard")
+		_add_capsule(ua, 0.05, 0.32, Vector3.ZERO, "skin")
+		var fa := _make_part("forearm_" + side, xf, Vector3(0.23 * sx, 1.04, 0), 2.0, "guard")
+		_add_capsule(fa, 0.045, 0.27, Vector3(0, 0.005, 0), "skin")
 		_add_sphere(fa, 0.072, GLOVE_OFFSET, "glove")
 		var th := _make_part("thigh_" + side, xf, Vector3(0.1 * sx, 0.71, 0), 8.0, "legs")
 		_add_capsule(th, 0.07, 0.44, Vector3.ZERO, "trunks")
@@ -306,7 +320,7 @@ func _build_body(xf: Transform3D) -> void:
 	for side in ["l", "r"]:
 		var sx := -1.0 if side == "l" else 1.0
 		_add_bone("upper_arm_" + side, "chest", Vector3(0.23 * sx, 1.46, 0), null, null, null, "arm_" + side)
-		_add_bone("forearm_" + side, "upper_arm_" + side, Vector3(0.23 * sx, 1.18, 0), [-5, 160], [-50, 50], [-10, 10], "arm_" + side)
+		_add_bone("forearm_" + side, "upper_arm_" + side, Vector3(0.23 * sx, 1.16, 0), [-5, 160], [-50, 50], [-10, 10], "arm_" + side)
 		_add_bone("thigh_" + side, "pelvis", Vector3(0.1 * sx, 0.92, 0), [-60, 100], [-40, 40], [-45, 45], "legs")
 		_add_bone("shin_" + side, "thigh_" + side, Vector3(0.1 * sx, 0.50, 0), [-150, 5], [-10, 10], [-10, 10], "legs")
 
@@ -519,7 +533,7 @@ func _punch_missed() -> void:
 	if not (opponent is Boxer):
 		return
 	var o := opponent as Boxer
-	if o.is_leaning() and not o.is_down and get_center().distance_to(o.get_center()) < 1.1:
+	if o.is_leaning() and not o.is_down and get_center().distance_to(o.get_center()) < 1.35:
 		o._open_counter(COUNTER_SLIP)
 		o.slipped.emit()
 
@@ -606,22 +620,35 @@ func _raise_guard(pose: Dictionary) -> void:
 ## we work out where the fist should be on that line, then bend the shoulder
 ## and elbow to put it there (this is called "IK"), with the elbow kept
 ## down and in. Whether the punch lands is still up to physics.
-const UPPER_ARM_LEN := 0.28
-const FOREARM_LEN := 0.28
+const AIM_AHEAD := 0.022        # seconds
+const PUNCH_THROUGH := 0.15     # aim this far past the target (metres)
+const PULL_SHORT := 0.17        # and this much shorter when he leans right back
+const UPPER_ARM_LEN := 0.30     # together these match the arms you see
+const FOREARM_LEN := 0.33       # elbow to the middle of the glove
 
 
 func _aim_arm(pose: Dictionary, hand: int) -> void:
 	if opponent == null or not opponent.has_method("get_aim_point"):
 		return
 	var chest: RigidBody3D = parts["chest"]
-	var to_chest: Transform3D = Transform3D(chest.global_basis.orthonormalized(), chest.global_position).affine_inverse()
+	# The arm trails a moment behind, so aim from where the turning chest is
+	# about to be. Otherwise the shoulders drag the fist off line.
+	var spin := chest.angular_velocity * AIM_AHEAD
+	var turned := chest.global_basis.orthonormalized()
+	if spin.length() > 0.001:
+		turned = turned.rotated(spin.normalized(), spin.length())
+	var to_chest: Transform3D = Transform3D(turned, chest.global_position).affine_inverse()
 	var aim: Vector3 = to_chest * _aim_world(hand)
 	var shoulder: Vector3 = _shoulder_in_chest[hand]
 	var start: Vector3 = _punch_start[hand]
-	var end := aim + (aim - start).normalized() * 0.15
-	# Fast off the chin, slowing as the arm locks out.
-	var t := clampf(_arm_time[hand] / _arm_extend_len[hand] * 1.5, 0.0, 1.0)
-	var fist := start.lerp(end, 1.0 - pow(1.0 - t, 3.0))
+	# Punch through him, unless he pulls back: then it falls short.
+	var through := PUNCH_THROUGH
+	if opponent is Boxer:
+		through -= PULL_SHORT * clampf(-(opponent as Boxer)._lean.y, 0.0, 1.0)
+	var end := aim + (aim - start).normalized() * through
+	# Fast off the chin and still driving when it lands.
+	var t := clampf(_arm_time[hand] / _arm_extend_len[hand] * 1.4, 0.0, 1.0)
+	var fist := start.lerp(end, 1.0 - pow(1.0 - t, 1.6))
 	var out := -1.0 if hand == Hand.LEFT else 1.0
 	var pole := Vector3(out * 0.5, -1.0, 0.3)
 	if _arm_kind[hand] != Punch.STRAIGHT:
@@ -738,13 +765,19 @@ func _drive_root(delta: float, pose: Dictionary) -> void:
 		var right := _facing.x
 		var fwd := -_facing.z
 		want = (right * mi.x + fwd * mi.y) * speed
+		want += fwd * _spacing(mi.y)
 		want = _keep_inside_ring(p, want)
 	elif retreat_from != null and not is_down:
 		var away: Vector3 = p - retreat_from.get_center()
 		away.y = 0.0
 		if away.length() < 2.0:
 			want = _keep_inside_ring(p, away.normalized() * MOVE_SPEED * 0.6)
-	var horiz := Vector3(want.x - v.x, 0, want.z - v.z) * m * 9.0 * support
+	var push := 9.0
+	_step_left -= delta
+	if _step_left > 0.0 and _step_in > 0.0 and not is_down:
+		want = -_facing.z * _step_in
+		push = 45.0
+	var horiz := Vector3(want.x - v.x, 0, want.z - v.z) * m * push * support
 	# Rocked boxers stagger a little.
 	if is_wobbly():
 		var t := _clock * 2.3 + _sway_seed
@@ -755,6 +788,23 @@ func _drive_root(delta: float, pose: Dictionary) -> void:
 	# Keep the hips upright and turned toward the opponent.
 	var target_basis: Basis = _facing * Poses.basis_from(pose["pelvis"])
 	_turn_toward(pelvis, null, target_basis, 12.0, 45.0 * support, 10.0, delta)
+
+
+func _gap() -> float:
+	if opponent == null:
+		return SPACE
+	var to: Vector3 = opponent.get_center() - get_center()
+	return Vector2(to.x, to.z).length()
+
+
+## Boxers don't stand chest to chest: ease back out to punching distance
+## unless he is walking in, and never quite on top of each other. Returns
+## metres per second, minus = backwards.
+func _spacing(pressing: float) -> float:
+	if not (opponent is Boxer) or (opponent as Boxer).is_down or is_mid_punch():
+		return 0.0
+	var room := lerpf(SPACE, CROWD, clampf(pressing * 1.5, 0.0, 1.0))
+	return -clampf((room - _gap()) * 4.0, 0.0, 1.0)
 
 
 func _support_strength() -> float:
@@ -919,6 +969,8 @@ func _on_glove_touch(other: Node, hand: int) -> void:
 	# Once the glove meets something, the punch is over: snap the hand back
 	# instead of letting the arm fold up against what it hit.
 	_arm_hit_done[hand] = true
+	if raw <= 0.0 and target_node == opponent:
+		_punch_missed()   # only brushed him: if he was leaning away, he slipped it
 	if _arm_phase[hand] == ArmPhase.EXTEND:
 		_arm_phase[hand] = ArmPhase.RETRACT
 		_arm_time[hand] = 0.0

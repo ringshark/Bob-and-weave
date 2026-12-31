@@ -326,6 +326,14 @@ func _touch(fist: Vector3, hand: int, zone: String, exact: bool) -> Vector3:
 	# The glove is longer than it is wide, so it depends which way it points.
 	var knuckles: Vector3 = -_part("forearm_l" if hand == 0 else "forearm_r").basis.y
 	var facing_it := maxf(knuckles.dot((shape.origin - fist).normalized()), 0.0)
+	# A punch that carries past the middle still stops on the near side: the far
+	# side is out of reach, and the glove would be left inside him.
+	if zone != "bag" or exact:
+		var shoulder: Vector3 = _part("chest") * _boxer._shoulder_in_chest[hand]
+		var near := (shoulder - shape.origin).normalized()
+		var past := (fist - shape.origin).dot(near)
+		if past < 0.02 and (exact or fist.distance_to(shape.origin) < size.y + GLOVE_TIP):
+			fist += near * (0.02 - past)
 	return _outside(fist, shape, size, lerpf(GLOVE_SIDE, GLOVE_TIP, facing_it * facing_it) - SQUASH, exact, zone == "bag")
 
 

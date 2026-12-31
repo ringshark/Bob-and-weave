@@ -24,14 +24,14 @@ const PUNCHES := {
 	# Jab: a long, quick poke behind a small step in.
 	"jab": {
 		"load": {"chest": Vector3(0, 8, 0), "shift": Vector3(0, -0.01, 0.02)},
-		"hit": {"hips": Vector3(0, -12, 0), "chest": Vector3(2, -30, 4), "head": Vector3(-3, -8, 0), "shift": Vector3(0.02, -0.02, 0.0), "step": Vector3(0, 0, -0.13)},
-		"follow": {"hips": Vector3(0, -10, 0), "chest": Vector3(2, -26, 4), "head": Vector3(-3, -6, 0), "shift": Vector3(0.02, -0.02, 0.0), "step": Vector3(0, 0, -0.13)},
+		"hit": {"hips": Vector3(0, -4, 0), "chest": Vector3(4, 2, 4), "head": Vector3(-3, -8, 0), "shift": Vector3(0.02, -0.02, 0.0), "step": Vector3(0, 0, -0.13)},
+		"follow": {"hips": Vector3(0, -4, 0), "chest": Vector3(4, 0, 4), "head": Vector3(-3, -6, 0), "shift": Vector3(0.02, -0.02, 0.0), "step": Vector3(0, 0, -0.13)},
 	},
 	# Cross: the back hip and shoulder drive all the way through.
 	"cross": {
 		"load": {"hips": Vector3(0, -4, 0), "chest": Vector3(0, -7, -2), "shift": Vector3(0.01, -0.02, 0.01)},
-		"hit": {"hips": Vector3(-3, 44, 0), "chest": Vector3(-6, 42, 4), "head": Vector3(-4, 8, 3), "shift": Vector3(-0.03, -0.04, -0.04), "step": Vector3(0, 0, -0.07), "toes": Vector2(0, 38), "heels": Vector2(0, 32)},
-		"follow": {"hips": Vector3(-3, 46, 0), "chest": Vector3(-8, 45, 5), "head": Vector3(-4, 10, 4), "shift": Vector3(-0.04, -0.04, -0.05), "step": Vector3(0, 0, -0.07), "toes": Vector2(0, 40), "heels": Vector2(0, 34)},
+		"hit": {"hips": Vector3(-1, 38, 0), "chest": Vector3(-1, 28, 4), "head": Vector3(-4, 8, 3), "shift": Vector3(-0.03, -0.04, -0.04), "step": Vector3(0, 0, -0.07), "toes": Vector2(0, 38), "heels": Vector2(0, 32)},
+		"follow": {"hips": Vector3(-1, 40, 0), "chest": Vector3(-3, 32, 5), "head": Vector3(-4, 10, 4), "shift": Vector3(-0.04, -0.04, -0.05), "step": Vector3(0, 0, -0.07), "toes": Vector2(0, 40), "heels": Vector2(0, 34)},
 	},
 	# Hook: a short coil, then the whole body turns as one with the elbow up.
 	"hook": {
