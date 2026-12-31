@@ -12,6 +12,9 @@ var _thud: AudioStreamWAV
 var _block: AudioStreamWAV
 var _bell: AudioStreamWAV
 var _freeze_left := 0.0
+var _since_hit := 9.0           # real seconds since the last punch landed
+
+const COMBO_GAP := 0.6          # punches landing closer together than this are a combination
 
 
 func _ready() -> void:
@@ -48,9 +51,15 @@ func impact(strength: float, landed_by_player: bool, blocked := false) -> void:
 		p.volume_db = lerpf(-6.0, 2.0, strength)
 	p.play()
 	if enabled_freeze:
-		var freeze := 0.015 if blocked else lerpf(0.05, 0.14, strength)
-		_freeze_left = maxf(_freeze_left, freeze)
-		Engine.time_scale = 0.03
+		var freeze := 0.0 if blocked else lerpf(0.03, 0.11, strength)
+		# Inside a combination, barely pause: stopping on every punch would
+		# break the rhythm of the thumb.
+		if _since_hit < COMBO_GAP:
+			freeze *= 0.3
+		_since_hit = 0.0
+		if freeze > 0.012:
+			_freeze_left = maxf(_freeze_left, freeze)
+			Engine.time_scale = 0.03
 	if landed_by_player and not blocked and strength > 0.03:
 		Input.vibrate_handheld(int(lerpf(25, 70, strength)))
 
@@ -151,6 +160,7 @@ func bell(times := 1) -> void:
 
 func _process(delta: float) -> void:
 	# delta here is scaled by time_scale, so measure the freeze in real time.
+	_since_hit += delta / maxf(Engine.time_scale, 0.0001)
 	if _freeze_left > 0.0:
 		_freeze_left -= delta / maxf(Engine.time_scale, 0.0001)
 		if _freeze_left <= 0.0:

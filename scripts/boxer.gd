@@ -37,6 +37,7 @@ const PUNCH_EXTEND_TIME := 0.19 # seconds for a fresh punch to reach full length
 const PUNCH_RETRACT_TIME := 0.18
 const DAMAGE_SPEED_FLOOR := 3.5 # glove speeds below this (m/s) do no damage
 const DAMAGE_PER_SPEED := 2.6   # damage per m/s above the floor
+const DOUBLE_UP := 0.55         # how far back the hand must be to throw the same straight again
 const LOAD_UP := 0.35           # share of a hook or uppercut spent winding up
 const HOOK_WEIGHT := 0.9        # weights to balance the punches against each other:
 const UPPERCUT_WEIGHT := 1.5    # hooks swing fastest, uppercuts travel the shortest way
@@ -115,6 +116,7 @@ var _glove_sensor: Array[Area3D] = []
 var _arm_kind := [Punch.STRAIGHT, Punch.STRAIGHT]
 var _arm_extend_len := [PUNCH_EXTEND_TIME, PUNCH_EXTEND_TIME]
 var _arm_hit_done := [false, false]
+var _arm_doubled := [false, false]   # thrown again before the hand got home
 var _glove_vel := [Vector3.ZERO, Vector3.ZERO]
 var _glove_peak := [0.0, 0.0]
 var _last_punch_end := 0.0
@@ -179,6 +181,15 @@ func arm_is_extending(hand: int) -> bool:
 	return _arm_phase[hand] == ArmPhase.EXTEND
 
 
+## Is a punch still on its way out? (Once it lands or is nearly at full
+## reach, the next punch of a combination can start.)
+func is_mid_punch() -> bool:
+	for hand in 2:
+		if _arm_phase[hand] == ArmPhase.EXTEND and _arm_time[hand] < _arm_extend_len[hand] * 0.8:
+			return true
+	return false
+
+
 func is_wobbly() -> bool:
 	return daze > 40.0 and not is_down
 
@@ -191,8 +202,14 @@ func last_glove_peak_speed(hand: int) -> float:
 func throw_punch(hand: int, target: int, kind: int = Punch.STRAIGHT) -> bool:
 	if is_down or not controls_enabled or _getup_ramp < 1.0:
 		return false
-	if _arm_phase[hand] != ArmPhase.IDLE:
+	if _arm_phase[hand] == ArmPhase.EXTEND:
 		return false
+	if _arm_phase[hand] == ArmPhase.RETRACT:
+		# A jab or cross can be doubled up from half way back. Hooks and
+		# uppercuts need the hand home first.
+		if kind != Punch.STRAIGHT or _arm_kind[hand] != Punch.STRAIGHT or _arm_time[hand] < PUNCH_RETRACT_TIME * DOUBLE_UP:
+			return false
+	_arm_doubled[hand] = _arm_phase[hand] == ArmPhase.RETRACT
 	var cost := JAB_COST if hand == Hand.LEFT else CROSS_COST
 	var time_factor := 0.85 if hand == Hand.LEFT else 1.05
 	var turn := 1.6 if hand == Hand.LEFT else -3.2
@@ -858,10 +875,15 @@ func _store_glove_velocity() -> void:
 
 # ---------------------------------------------------------------- hitting
 
+## Punches that begin with the glove near him: hooks, uppercuts and doubled jabs.
+func _starts_close(hand: int) -> bool:
+	return _arm_kind[hand] != Punch.STRAIGHT or _arm_doubled[hand]
+
+
 ## A glove that was already touching him when the swing starts never "enters"
 ## again, so hooks and uppercuts check what they touch on every step.
 func _check_curved_contact(hand: int) -> void:
-	if _arm_kind[hand] == Punch.STRAIGHT or _arm_hit_done[hand] or _arm_time[hand] < _arm_extend_len[hand] * LOAD_UP:
+	if not _starts_close(hand) or _arm_hit_done[hand] or _arm_time[hand] < _arm_extend_len[hand] * LOAD_UP:
 		return
 	for body in _glove_sensor[hand].get_overlapping_bodies():
 		_on_glove_touch(body, hand)
@@ -885,7 +907,7 @@ func _on_glove_touch(other: Node, hand: int) -> void:
 	var speed := rel_v.length()
 	# Brushing his guard while winding up a hook or uppercut isn't the punch
 	# landing: keep swinging (see _check_curved_contact).
-	if _arm_kind[hand] != Punch.STRAIGHT and _arm_phase[hand] == ArmPhase.EXTEND:
+	if _starts_close(hand) and _arm_phase[hand] == ArmPhase.EXTEND:
 		if _arm_time[hand] < _arm_extend_len[hand] * LOAD_UP or speed <= DAMAGE_SPEED_FLOOR:
 			return
 	var raw := maxf(speed - DAMAGE_SPEED_FLOOR, 0.0) * DAMAGE_PER_SPEED * power

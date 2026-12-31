@@ -22,6 +22,7 @@ const MOVE_RIGHT_EDGE := 0.40   # left thumb area: left 40% of the screen
 const PUNCH_LEFT_EDGE := 0.58   # punch area: right 42% of the screen
 const FLICK_MM := 3.5           # the punch fires as soon as the thumb has moved this far
 const SHORT_FLICK_MM := 1.5     # a shorter flick still counts when the thumb lifts
+const TURN_MM := 2.0            # pulling back this far counts as winding up for the next flick
 const REST_TIME := 0.12         # a thumb held still this long becomes the new centre
 const BODY_LINE := 0.5          # halfway up the screen: flicks starting below this go to the body
 const PUNCH_NAMES := [["JAB", "CROSS"], ["LEFT HOOK", "RIGHT HOOK"], ["LEFT UPPERCUT", "RIGHT UPPERCUT"]]
@@ -86,6 +87,7 @@ func _input(event: InputEvent) -> void:
 				_left_pos = t.position
 			elif t.position.x >= view.x * PUNCH_LEFT_EDGE:
 				_sticks[t.index] = {"origin": t.position, "pos": t.position, "ready": true,
+					"start": t.position, "far": 0.0, "near": INF, "turn": t.position,
 					"fired": false, "still_at": t.position, "still": 0.0}
 		else:
 			if t.index == _left_id:
@@ -97,9 +99,9 @@ func _input(event: InputEvent) -> void:
 				_sticks.erase(t.index)
 				var off: Vector2 = t.position - st.origin
 				if st.ready and off.length() > SHORT_FLICK_MM * _px_per_mm:
-					_flick(st.origin, off)
+					_flick(st.start, off)
 				elif not st.fired and not t.canceled:
-					_flick(st.origin, Vector2(-1, -1))   # a plain tap is a jab
+					_flick(st.start, Vector2(-1, -1))   # a plain tap is a jab
 		cover = not _cover_ids.is_empty()
 		queue_redraw()
 	elif event is InputEventScreenDrag:
@@ -128,12 +130,36 @@ func _input(event: InputEvent) -> void:
 			var off: Vector2 = d.position - st.origin
 			var full := FLICK_MM * _px_per_mm
 			if st.ready and off.length() >= full:
-				st.ready = false
-				st.fired = true
-				_flick(st.origin, off)
+				_flick(st.start, off)
+				_spent(st, off.length())
 			elif not st.ready and off.length() < full * 0.6:
 				st.ready = true
+			elif not st.ready:
+				_check_turn(st, off.length(), full)
 			queue_redraw()
+
+
+## This flick has been used up; wait for the thumb to come back.
+func _spent(st: Dictionary, distance: float) -> void:
+	st.ready = false
+	st.fired = true
+	st.far = distance
+	st.near = INF
+
+
+## In a fast combination the thumb rarely gets all the way back to the middle.
+## If it pulls back and then clearly heads out again, that's the next flick,
+## measured from where it turned round.
+func _check_turn(st: Dictionary, distance: float, full: float) -> void:
+	st.far = maxf(st.far, distance)
+	if st.far - distance >= TURN_MM * _px_per_mm and distance < st.near:
+		st.near = distance
+		st.turn = st.pos
+	elif st.near < INF and distance > st.near and st.pos.distance_to(st.turn) >= full * 1.2:
+		var off: Vector2 = st.pos - st.turn
+		st.origin = st.turn
+		_flick(st.start, off)
+		_spent(st, off.length())
 
 
 func _flick(origin: Vector2, off: Vector2) -> void:
@@ -154,6 +180,7 @@ func _update_resting_thumbs(dt: float) -> void:
 		st.still += dt
 		if st.still >= REST_TIME and not st.ready:
 			st.origin = st.pos
+			st.start = st.pos
 			st.ready = true
 			queue_redraw()
 

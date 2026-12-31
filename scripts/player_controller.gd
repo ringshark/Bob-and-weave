@@ -20,8 +20,13 @@ const FLICK_ON := 0.6           # how far the right stick must be pushed to punc
 const FLICK_OFF := 0.35         # and how far back it must come before the next one
 
 var _stick_ready := true
-var _buffer := []               # punches pressed while the hand was busy
-var _buffer_age := 0.0
+var _held_cover := false
+var _since_throw := 9.0
+var _queue := []                # flicks waiting their turn, oldest first: [hand, target, kind, age]
+
+const QUEUE_SIZE := 3           # how many flicks he remembers while busy
+const BEAT := 0.12              # shortest time between two punches of a combination
+const QUEUE_TIME := 0.7         # and for how many seconds
 
 
 func setup(b: Boxer, t: TouchControls) -> void:
@@ -99,9 +104,20 @@ func _on_any_tap() -> void:
 func _queue_punch(hand: int, target: int, kind: int) -> void:
 	if boxer == null:
 		return
-	if not boxer.throw_punch(hand, target, kind):
-		_buffer = [hand, target, kind]
-		_buffer_age = 0.0
+	if _queue.size() < QUEUE_SIZE:
+		_queue.append([hand, target, kind, 0.0])
+	_throw_next()
+
+
+## Combinations: flicks come out in the order you made them, each one starting
+## as the punch before it lands, so one flows into the next.
+func _throw_next() -> void:
+	if _queue.is_empty() or boxer.is_mid_punch() or _since_throw < BEAT:
+		return
+	var p: Array = _queue[0]
+	if boxer.throw_punch(p[0], p[1], p[2]):
+		_queue.pop_front()
+		_since_throw = 0.0
 
 
 func _physics_process(delta: float) -> void:
@@ -115,16 +131,21 @@ func _physics_process(delta: float) -> void:
 	var m := key_move if key_move != Vector2.ZERO else touch.move
 	if m == Vector2.ZERO and pad_move.length() > 0.2:
 		m = pad_move
+	var was_covering := _held_cover
 	boxer.cover_input = Input.is_physical_key_pressed(KEY_SPACE) or touch.cover or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.4
 	# Holding cover turns the move stick into a lean stick, like Fight Night.
 	m = m.limit_length(1.0)
 	boxer.move_input = Vector2.ZERO if boxer.cover_input else m
 	boxer.lean_input = m if boxer.cover_input else Vector2.ZERO
-	# A punch pressed a moment too early still comes out (input buffering).
-	if not _buffer.is_empty():
-		_buffer_age += delta
-		if boxer.throw_punch(_buffer[0], _buffer[1], _buffer[2]) or _buffer_age > 0.18:
-			_buffer = []
+	# Reaching for COVER calls off whatever was still to come.
+	_held_cover = boxer.cover_input
+	if (_held_cover and not was_covering) or boxer.is_down or not boxer.controls_enabled:
+		_queue.clear()
+	_since_throw += delta
+	for p in _queue:
+		p[3] += delta
+	_queue = _queue.filter(func(p): return p[3] < QUEUE_TIME)
+	_throw_next()
 
 
 func _axis(a: Key, b: Key) -> float:

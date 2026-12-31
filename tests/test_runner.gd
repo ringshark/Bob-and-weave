@@ -46,6 +46,10 @@ func _ready() -> void:
 	for b in [main.red, main.blue]:
 		if b:
 			b.got_hit.connect(func(info): var key: String = "%s>%s:%s" % ["jab" if info.hand == 0 else "cross", "head" if info.attacker._arm_target[info.hand] == 0 else "body", info.body.name]; _zone_counts[key] = _zone_counts.get(key, 0) + 1; if main.options.has("printhits"): print("HIT t=%.2f %s part=%s dmg=%.1f glove_y=%.2f head_y=%.2f dist=%.2f" % [_t, info.zone, info.body.name, info.damage, info.point.y, info.victim.get_head_position().y, (info.point - info.victim.get_head_position()).length()]); _dmg.append(info.damage))
+	if _test == "combo":
+		var c: Node = load("res://tests/combo_check.gd").new()
+		c.main = main
+		add_child(c)
 	if o.has("clip"):
 		_clip = load("res://tests/clip_check.gd").new()
 		add_child(_clip)
@@ -373,6 +377,19 @@ func _touch_script() -> void:
 	steps[14.18] = func(): _drag(1, c)
 	steps[14.23] = func(): _touch(1, c, false)
 	steps[14.5] = func(): print("touch: one-two without lifting -> %d punches (want 2)" % (b.punches_thrown - _count))
+	# The same, but sloppy: the thumb only comes half way back between flicks.
+	var mm: float = tc._px_per_mm
+	var path := [Vector2(0, 0), Vector2(-5, -5), Vector2(-8, -8), Vector2(-5, -5), Vector2(-3, -3), Vector2(0, -5), Vector2(3, -8), Vector2(6, -10)]
+	for i in path.size():
+		steps[15.0 + i * 0.03] = (func(): _count = b.punches_thrown; _touch(1, c, true)) if i == 0 else (func(): _drag(1, c + path[i] * mm))
+	steps[15.26] = func(): _touch(1, c + path[-1] * mm, false)
+	steps[15.6] = func(): print("touch: sloppy one-two -> %d punches (want 2), last hand %d (want 1)" % [b.punches_thrown - _count, b.skin._style._last_hand])
+	# One long flick and a lazy return is still only one punch.
+	var lone := [Vector2(0, 0), Vector2(-5, -5), Vector2(-9, -9), Vector2(-12, -10), Vector2(-8, -7), Vector2(-4, -3), Vector2(-1, 0), Vector2(1, 1)]
+	for i in lone.size():
+		steps[16.2 + i * 0.03] = (func(): _count = b.punches_thrown; _touch(1, c, true)) if i == 0 else (func(): _drag(1, c + lone[i] * mm))
+	steps[16.46] = func(): _touch(1, c + lone[-1] * mm, false)
+	steps[16.9] = func(): print("touch: one long flick and back -> %d punches (want 1)" % (b.punches_thrown - _count))
 	for k in steps:
 		if not _done.has(k) and _t >= k:
 			_done[k] = true
