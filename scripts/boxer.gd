@@ -174,10 +174,6 @@ func is_punching() -> bool:
 	return _arm_phase[0] != ArmPhase.IDLE or _arm_phase[1] != ArmPhase.IDLE
 
 
-func is_hooking(hand: int) -> bool:
-	return _arm_phase[hand] != ArmPhase.IDLE and _arm_kind[hand] == Punch.HOOK
-
-
 func arm_is_extending(hand: int) -> bool:
 	return _arm_phase[hand] == ArmPhase.EXTEND
 

@@ -3,7 +3,8 @@ extends Node3D
 ## The character you see. The physics body (boxer.gd) is invisible; this wraps
 ## the 3D model from art/ around it, bending the model's skeleton every frame
 ## to match where physics has put the hips, chest, head, arms and legs.
-## It only copies the physics. It never pushes back, so looks can change
+## On top of that it adds rhythm, wind-ups and follow-through from
+## body_language.gd. It never pushes back on the physics, so looks can change
 ## without changing how the game plays.
 
 const MODEL := preload("res://art/boxer.glb")
@@ -48,6 +49,7 @@ const STEP_TIME := 0.17
 const STEP_LIFT := 0.02
 
 var _boxer: Boxer
+var _style := BodyLanguage.new()
 var _skel: Skeleton3D
 var _rest := {}                 # bone name -> resting place, turned to face our way
 var _id := {}
@@ -59,6 +61,7 @@ var _planted := 1.0             # 1 = standing on planted feet, 0 = legs loose (
 func setup(b: Boxer) -> void:
 	_boxer = b
 	top_level = true
+	_style.setup(b)
 	var model := MODEL.instantiate()
 	add_child(model)
 	_skel = model.find_children("*", "Skeleton3D", true, false)[0]
@@ -86,13 +89,14 @@ func setup(b: Boxer) -> void:
 
 
 func _process(delta: float) -> void:
+	_style.update(delta)
 	_step_feet(delta)
 	_follow()
 
 
 ## Where a foot wants to be, on the floor.
 func _foot_home(i: int) -> Vector3:
-	var at: Vector3 = _boxer.get_center() + _boxer.get_facing_basis() * STANCE[i]
+	var at: Vector3 = _boxer.get_center() + _boxer.get_facing_basis() * (STANCE[i] + _style.shuffle + (_style.step if i == 0 else Vector3.ZERO))
 	at.y = 0.0
 	return at
 
@@ -119,13 +123,14 @@ func _step_feet(delta: float) -> void:
 			f.at = f.from.lerp(goal, e)
 			f.yaw = lerp_angle(f.from_yaw, facing, e)
 	# Only one foot leaves the floor at a time: the one most out of place.
+	var trigger := lerpf(0.09, STEP_TRIGGER, clampf(pace * 3.0, 0.0, 1.0))
 	var worst := -1
 	var worst_by := 1.0
 	for i in _feet.size():
 		var f := _feet[i]
 		if f.t < 0.85:
 			return
-		var by: float = f.at.distance_to(_foot_home(i)) / STEP_TRIGGER + absf(angle_difference(f.yaw, facing)) / 0.5
+		var by: float = f.at.distance_to(_foot_home(i)) / trigger + absf(angle_difference(f.yaw, facing)) / 0.5
 		if f.t >= 1.0 and by > worst_by:
 			worst = i
 			worst_by = by
@@ -141,22 +146,43 @@ func _follow() -> void:
 	var chest := _part("chest")
 	var head := _part("head")
 	global_transform = Transform3D(Basis(), pelvis.origin)
+	var facing := _boxer.get_facing_basis()
+	pelvis.basis = _styled(facing, _style.hips) * pelvis.basis
+	chest.basis = _styled(facing, _style.chest) * chest.basis
+	head.basis = _styled(facing, _style.head) * head.basis
 
-	# Torso: the hips follow the hips; the spine shares out the bend between
-	# hips and chest, and the neck shares the bend between chest and head.
+	# Work out the torso once, see where the head ends up, then slide the hips
+	# so the head is where physics (and so the other man's punches) has it,
+	# give or take a little bobbing. The legs bend to suit.
 	var hips: Transform3D = _rest["Hips"]
-	_place("Hips", Transform3D(pelvis.basis * hips.basis, pelvis.origin + pelvis.basis * (hips.origin - Vector3(0, 1.0, 0)) - Vector3(0, CROUCH * _planted, 0)))
-	# The waist makes up for the crouch, so chest and head stay where hits land.
-	var waist := CROUCH * _planted / 3.0
-	_turn("Spine", "Hips", _between(pelvis.basis, chest.basis, 0.33), waist)
-	_turn("Spine1", "Spine", _between(pelvis.basis, chest.basis, 0.67), waist)
-	_turn("Spine2", "Spine1", chest.basis, waist)
-	_turn("Neck", "Spine2", _between(chest.basis, head.basis, 0.5))
-	_turn("Head", "Neck", head.basis)
+	var at := pelvis.origin + pelvis.basis * (hips.origin - Vector3(0, 1.0, 0)) - Vector3(0, CROUCH * _planted, 0)
+	_torso(at, pelvis.basis, chest.basis, head.basis)
+	var skull: Vector3 = _pose["Head"] * Vector3(0, 0.10, 0)
+	var off := head.origin + facing * _style.shift - skull
+	off.y = clampf(off.y, -0.22, 0.05)
+	_torso(at + off * _planted, pelvis.basis, chest.basis, head.basis)
 
 	for left in [true, false]:
 		_arm(left, chest.basis)
 		_leg(left)
+
+
+## A turn given in degrees, seen from the way he faces.
+func _styled(facing: Basis, deg: Vector3) -> Basis:
+	return facing * Poses.basis_from(deg * _planted) * facing.inverse()
+
+
+## Torso: the spine shares out the bend between hips and chest, and the neck
+## shares the bend between chest and head.
+func _torso(at: Vector3, pelvis: Basis, chest: Basis, head: Basis) -> void:
+	_place("Hips", Transform3D(pelvis * _rest["Hips"].basis, at))
+	# The waist makes up for the crouch, so chest and head stay where hits land.
+	var waist := CROUCH * _planted / 3.0
+	_turn("Spine", "Hips", _between(pelvis, chest, 0.33), waist)
+	_turn("Spine1", "Spine", _between(pelvis, chest, 0.67), waist)
+	_turn("Spine2", "Spine1", chest, waist)
+	_turn("Neck", "Spine2", _between(chest, head, 0.5))
+	_turn("Head", "Neck", head)
 
 
 func _arm(left: bool, chest: Basis) -> void:
@@ -170,6 +196,7 @@ func _arm(left: bool, chest: Basis) -> void:
 	# elbow to suit, on the same side as the physics elbow.
 	var shoulder: Vector3 = _pose[s + "Shoulder"] * _local(s + "Shoulder", s + "Arm").origin
 	var glove := fore * Boxer.GLOVE_OFFSET
+	glove = glove.lerp(_style.fist(0 if left else 1, glove), _planted)
 	var rest_shoulder: Vector3 = _rest[s + "Arm"].origin
 	var rest_elbow: Vector3 = _rest[s + "ForeArm"].origin
 	var rest_glove := Vector3(-GLOVE_CENTER.x if left else GLOVE_CENTER.x, GLOVE_CENTER.y, -GLOVE_CENTER.z)
@@ -180,10 +207,12 @@ func _arm(left: bool, chest: Basis) -> void:
 	var dir := to_glove.normalized()
 	# Elbows hang down and tucked in, except when a hook lifts the arm.
 	var out := -1.0 if left else 1.0
-	var lifted := clampf((-upper.basis.y).y * 1.4 + 0.9, 0.0, 1.0)
-	var tucked := (chest * Vector3(out * 0.15, -1.0, 0.35)).normalized()
+	# With the gloves up high the elbows point forward, in front of the ribs.
+	var high := smoothstep(0.1, 0.6, dir.y)
+	var tucked := (chest * Vector3(out * 0.15, -1.0, lerpf(0.35, -0.6, high))).normalized()
 	var phys := (upper * Vector3(0, -0.14, 0) - shoulder).normalized()
-	var hint := tucked.lerp(phys, lifted if _boxer.is_hooking(0 if left else 1) else (1.0 - _planted))
+	var level := (_boxer.get_facing_basis() * Vector3(out, 0.25, 0.5)).normalized()
+	var hint := tucked.lerp(level, _style.elbow[0 if left else 1]).lerp(phys, 1.0 - _planted)
 	var side := (hint - dir * hint.dot(dir)).normalized()
 	var ang := acos(clampf((a * a + d * d - c * c) / (2.0 * a * d), -1.0, 1.0))
 	var elbow := shoulder + (dir * cos(ang) + side * sin(ang)) * a
@@ -214,10 +243,13 @@ func _leg(left: bool) -> void:
 
 	# Planted leg: ankle over the planted foot, knee bent over the toes.
 	var lift: float = sin(PI * f.t) if f.t < 1.0 else 0.0
-	var toes := Basis(Vector3.UP, f.yaw + deg_to_rad(TOES[i]))
-	var heel := deg_to_rad(HEEL[i] + lift * 7.0)
+	var flat := Basis(Vector3.UP, f.yaw + deg_to_rad(TOES[i]))
+	var toes := flat.rotated(Vector3.UP, deg_to_rad(_style.toes[i]))
+	var heel := deg_to_rad(maxf(HEEL[i] + lift * 7.0 + _style.heels[i], 0.0))
 	var foot_turn := toes * Basis(Vector3.RIGHT, -heel)
-	var ankle: Vector3 = f.at + Vector3(0, rest_ankle.y + sin(heel) * 0.16 + lift * STEP_LIFT, 0)
+	# He pivots on the ball of the foot, so the heel swings round it.
+	var ankle: Vector3 = f.at + flat * Vector3(0, 0, -0.13) + toes * Vector3(0, 0, 0.13 * cos(heel))
+	ankle.y = rest_ankle.y + sin(heel) * 0.13 + lift * STEP_LIFT
 	var to_ankle := ankle - hip
 	var d := clampf(to_ankle.length(), 0.3, a + c - 0.002)
 	var dir := to_ankle.normalized()
