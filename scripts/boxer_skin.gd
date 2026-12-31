@@ -35,7 +35,17 @@ void fragment() {
 ## The model's own average skin colour, so tinting lands on the colour asked for.
 const MODEL_SKIN := Color(0.60, 0.43, 0.36)
 ## Middle of the left glove in the model file (metres, facing +Z).
-const GLOVE_CENTER := Vector3(0.665, 1.03, 0.075)
+const GLOVE_CENTER := Vector3(0.662, 1.015, 0.095)
+
+# Sizes of what you can see, measured from the model, so gloves can stop at
+# the skin. Half-widths in metres: x = side, y = up, z = front to back.
+const HEAD_MID := Vector3(0, 0.111, -0.034)     # from the head bone
+const HEAD_SIZE := Vector3(0.096, 0.128, 0.117)
+const BODY_MID := Vector3(0, 0.06, 0.0)         # from the middle of the spine
+const BODY_SIZE := Vector3(0.18, 0.30, 0.146)
+const GLOVE_SIDE := 0.092       # glove thickness from its middle to its side
+const GLOVE_TIP := 0.132        # and from its middle to the knuckles
+const SQUASH := 0.010           # leather and skin give this much
 const BONE := "mixamorig_"
 
 # Footwork. The feet you see plant on the canvas and step one at a time to
@@ -50,6 +60,10 @@ const STEP_LIFT := 0.02
 
 var _boxer: Boxer
 var _style := BodyLanguage.new()
+var _chest := Basis()
+var _drawn := -1                # last frame the body was placed
+var _fist: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _nudge: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _skel: Skeleton3D
 var _rest := {}                 # bone name -> resting place, turned to face our way
 var _id := {}
@@ -86,12 +100,25 @@ func setup(b: Boxer) -> void:
 	for i in 2:
 		_feet.append({"at": _foot_home(i), "yaw": b.get_facing_basis().get_euler().y, "t": 1.0, "from": Vector3.ZERO, "from_yaw": 0.0})
 	_follow()
+	_place_arms([self])
 
 
 func _process(delta: float) -> void:
 	_style.update(delta)
 	_step_feet(delta)
 	_follow()
+	_drawn = Engine.get_process_frames()
+	# Gloves go last, once both bodies are where they will be drawn this
+	# frame, so a punch meets the face you see and not where it just was.
+	var foe := _foe()
+	if foe == null:
+		_place_arms([self])
+	elif foe._drawn == _drawn:
+		_place_arms([foe, self])
+
+
+func _foe() -> BoxerSkin:
+	return (_boxer.opponent as Boxer).skin if _boxer.opponent is Boxer else null
 
 
 ## Where a foot wants to be, on the floor.
@@ -162,8 +189,8 @@ func _follow() -> void:
 	off.y = clampf(off.y, -0.22, 0.05)
 	_torso(at + off * _planted, pelvis.basis, chest.basis, head.basis)
 
+	_chest = chest.basis
 	for left in [true, false]:
-		_arm(left, chest.basis)
 		_leg(left)
 
 
@@ -185,6 +212,148 @@ func _torso(at: Vector3, pelvis: Basis, chest: Basis, head: Basis) -> void:
 	_turn("Head", "Neck", head)
 
 
+# ------------------------------------------------------------ where gloves go
+
+## Works out all the fists together, then bends the arms to them.
+static func _place_arms(skins: Array) -> void:
+	# Resting hands first, so a punch knows where the guard is.
+	for busy in [false, true]:
+		for s: BoxerSkin in skins:
+			for hand in 2:
+				if s._style.is_busy(hand) == busy:
+					s._aim_fist(hand)
+	for s: BoxerSkin in skins:
+		for hand in 2:
+			if not s._style.is_busy(hand):
+				s._clear_guard(hand)
+	for s: BoxerSkin in skins:
+		s._arm(true, s._chest)
+		s._arm(false, s._chest)
+
+
+func _aim_fist(hand: int) -> void:
+	var glove: Vector3 = _part("forearm_l" if hand == 0 else "forearm_r") * Boxer.GLOVE_OFFSET
+	var foe := _foe()
+	var to_head: bool = _boxer._arm_target[hand] == Boxer.Target.HEAD
+	if foe:
+		# The body you see bobs and reels a little away from the physics one.
+		# Steer the punch to the one you see.
+		var seen: Vector3 = foe._shape("head").origin - foe._boxer.get_head_position() - foe._boxer.get_facing_basis() * Vector3(0, 0, -0.01)
+		if not to_head:
+			seen = foe._shape("body").origin - foe._part("chest") * Vector3(0, -0.02, 0)
+		glove += seen.limit_length(0.2) * _style.homing(hand)
+	var fist := _style.fist(hand, glove)
+	if _style.just_landed[hand]:
+		match _style.hit_zone[hand]:
+			"head", "body", "bag":
+				fist = _touch(fist, hand, _style.hit_zone[hand], true)
+			"guard":
+				if foe:
+					fist = foe._touch_guard(fist)
+		_style.land(hand, fist)
+	if _style.is_busy(hand):
+		if foe:
+			if foe._boxer.is_covering and not _got_through(hand):
+				for other in 2:
+					fist = _apart(fist, foe._fist[other], GLOVE_SIDE * 2.0 - SQUASH)
+			for other in 2:
+				if foe._style.is_busy(other):   # two punches meeting in the middle
+					fist = _apart(fist, foe._fist[other], GLOVE_SIDE * 2.0 - SQUASH)
+			# Twice, because leaving the body can put it in the head.
+			for n in 2:
+				fist = _touch(_touch(fist, hand, "body", false), hand, "head", false)
+		elif _boxer.opponent is HeavyBag:
+			fist = _touch(fist, hand, "bag", false)
+	_fist[hand] = fist
+
+
+## A resting hand gets out of the way: knocked aside by a punch coming
+## through, and never inside his own face, chest or other glove.
+func _clear_guard(hand: int) -> void:
+	var at := _fist[hand]
+	var foe := _foe()
+	var want := Vector3.ZERO
+	if foe:
+		for other in 2:
+			if foe._style.is_busy(other) and (not _boxer.is_covering or foe._got_through(other)):
+				# Clear the glove, and the forearm behind it.
+				var tip: Vector3 = foe._fist[other]
+				var back: Vector3 = (foe._part("upper_arm_l" if other == 0 else "upper_arm_r").origin - tip).limit_length(0.32)
+				var near := Geometry3D.get_closest_point_to_segment(at + want, tip, tip + back)
+				var room := lerpf(GLOVE_SIDE * 2.0, GLOVE_SIDE + 0.05, clampf(near.distance_to(tip) / 0.15, 0.0, 1.0))
+				want += _apart(at + want, near, room) - (at + want)
+	# Quick to be knocked away, slower to drift back.
+	var k := 1.0 if want.length() > _nudge[hand].length() else 1.0 - exp(-14.0 * get_process_delta_time())
+	_nudge[hand] = _nudge[hand].lerp(want, k)
+	at += _nudge[hand]
+	at = _apart(at, _fist[1 - hand], GLOVE_SIDE * 1.9)
+	_fist[hand] = _outside(at, _shape("head"), HEAD_SIZE, GLOVE_SIDE, false, false)
+
+
+## Did this punch land clean (rather than on his guard)?
+func _got_through(hand: int) -> bool:
+	return _style.hit_zone[hand] in ["head", "body"]
+
+
+## Moves a fist to the surface of what it hit. `exact` also closes any gap,
+## for the moment of landing; otherwise it only stops it sinking in.
+func _touch(fist: Vector3, hand: int, zone: String, exact: bool) -> Vector3:
+	var shape: Transform3D
+	var size := HEAD_SIZE
+	if zone == "bag":
+		if not (_boxer.opponent is HeavyBag):
+			return fist
+		shape = _boxer.opponent.bag.global_transform
+		size = Vector3(0.2, 0.5, 0.2)
+	else:
+		var foe := _foe()
+		if foe == null:
+			return fist
+		shape = foe._shape(zone)
+		if zone == "body":
+			size = BODY_SIZE
+	# The glove is longer than it is wide, so it depends which way it points.
+	var knuckles: Vector3 = -_part("forearm_l" if hand == 0 else "forearm_r").basis.y
+	var facing_it := maxf(knuckles.dot((shape.origin - fist).normalized()), 0.0)
+	return _outside(fist, shape, size, lerpf(GLOVE_SIDE, GLOVE_TIP, facing_it * facing_it) - SQUASH, exact, zone == "bag")
+
+
+## Pushes a ball of size `r` out of a rounded shape (or, if `exact`, onto it).
+static func _outside(at: Vector3, shape: Transform3D, size: Vector3, r: float, exact: bool, upright: bool) -> Vector3:
+	var q := shape.affine_inverse() * at
+	var full := size + Vector3.ONE * r
+	var flat := q / full
+	if upright:
+		if absf(q.y) > full.y:
+			return at
+		flat.y = 0.0
+	var k := flat.length()
+	if k < 0.001 or (k >= 1.0 and not exact):
+		return at
+	flat /= k
+	return shape * Vector3(flat.x * full.x, q.y if upright else flat.y * full.y, flat.z * full.z)
+
+
+static func _apart(at: Vector3, from: Vector3, room: float) -> Vector3:
+	var gap := at - from
+	if gap.length() >= room or gap.length() < 0.001:
+		return at
+	return from + gap.normalized() * room
+
+
+## A blocked punch stops on the nearer of his gloves.
+func _touch_guard(fist: Vector3) -> Vector3:
+	var near: Vector3 = _fist[0] if fist.distance_to(_fist[0]) < fist.distance_to(_fist[1]) else _fist[1]
+	return near + (fist - near).normalized() * (GLOVE_SIDE * 2.0 - SQUASH)
+
+
+## Middle of the visible head or body, turned the way it is turned.
+func _shape(zone: String) -> Transform3D:
+	var bone := "Head" if zone == "head" else "Spine1"
+	var b: Basis = ((_pose[bone] as Transform3D).basis * _rest[bone].basis.inverse()).orthonormalized()
+	return Transform3D(b, _pose[bone].origin + b * (HEAD_MID if zone == "head" else BODY_MID))
+
+
 func _arm(left: bool, chest: Basis) -> void:
 	var s := "Left" if left else "Right"
 	var p := "_l" if left else "_r"
@@ -192,11 +361,9 @@ func _arm(left: bool, chest: Basis) -> void:
 	var fore := _part("forearm" + p)
 	_turn(s + "Shoulder", "Spine2", chest)
 	# His arms are a little longer than the physics arms, so instead of copying
-	# angles we put his glove exactly where the physics glove is and bend the
-	# elbow to suit, on the same side as the physics elbow.
+	# angles we put his glove where _aim_fist decided and bend the elbow to suit.
 	var shoulder: Vector3 = _pose[s + "Shoulder"] * _local(s + "Shoulder", s + "Arm").origin
-	var glove := fore * Boxer.GLOVE_OFFSET
-	glove = glove.lerp(_style.fist(0 if left else 1, glove), _planted)
+	var glove := (fore * Boxer.GLOVE_OFFSET).lerp(_fist[0 if left else 1], _planted)
 	var rest_shoulder: Vector3 = _rest[s + "Arm"].origin
 	var rest_elbow: Vector3 = _rest[s + "ForeArm"].origin
 	var rest_glove := Vector3(-GLOVE_CENTER.x if left else GLOVE_CENTER.x, GLOVE_CENTER.y, -GLOVE_CENTER.z)

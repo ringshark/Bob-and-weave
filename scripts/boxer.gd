@@ -62,6 +62,7 @@ const COUNTER_SLIP := 1.6       # and off a slip, which is harder to do
 
 ## Off = show the simple physics shapes instead of the character model.
 var show_character := true
+var skin: BoxerSkin
 
 ## Fight stats, trained in career mode (see career.gd). 1.0 = average.
 var power := 1.0
@@ -148,7 +149,7 @@ func setup(spawn_position: Vector3, face_toward: Vector3) -> void:
 		for body: RigidBody3D in parts.values():
 			for m in body.find_children("*", "MeshInstance3D", true, false):
 				m.queue_free()
-		var skin := BoxerSkin.new()
+		skin = BoxerSkin.new()
 		add_child(skin)
 		skin.setup(self)
 

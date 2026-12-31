@@ -21,6 +21,7 @@ var _err_sum := 0.0
 var _part_err := {}
 var _err_n := 0
 var _head_wobble := 0.0
+var _clip: Node
 
 
 func _ready() -> void:
@@ -45,6 +46,10 @@ func _ready() -> void:
 	for b in [main.red, main.blue]:
 		if b:
 			b.got_hit.connect(func(info): var key: String = "%s>%s:%s" % ["jab" if info.hand == 0 else "cross", "head" if info.attacker._arm_target[info.hand] == 0 else "body", info.body.name]; _zone_counts[key] = _zone_counts.get(key, 0) + 1; if main.options.has("printhits"): print("HIT t=%.2f %s part=%s dmg=%.1f glove_y=%.2f head_y=%.2f dist=%.2f" % [_t, info.zone, info.body.name, info.damage, info.point.y, info.victim.get_head_position().y, (info.point - info.victim.get_head_position()).length()]); _dmg.append(info.damage))
+	if o.has("clip"):
+		_clip = load("res://tests/clip_check.gd").new()
+		add_child(_clip)
+		_clip.setup([main.red, main.blue])
 	if main.fight:
 		main.fight.finished.connect(func(r): _events.append("%.1f finished %s" % [_t, r]))
 
@@ -283,6 +288,8 @@ func _log() -> void:
 
 
 func _summary() -> void:
+	if _clip:
+		_clip.report()
 	print("SUMMARY t=%.1f min_pelvis_standing=%.3f max_part_speed=%.2f" % [_t, _min_pelvis, _max_speed])
 	for e in _events:
 		print("  event ", e)

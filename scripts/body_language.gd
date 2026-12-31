@@ -4,8 +4,8 @@ extends RefCounted
 ## shoulders wind up and turn over in each punch, and how he reels when hit.
 ##
 ## Like the character model, this is only for show. It works out how far the
-## body you see should differ from the plain physics body; the gloves still
-## land exactly where physics puts them.
+## body you see should differ from the plain physics body. Where the gloves
+## meet the other man is worked out in boxer_skin.gd.
 ##
 ## Angles are degrees: x = pitch (minus = forward), y = turn (plus = to his
 ## left), z = tilt (plus = to his left). Offsets are metres: x = right,
@@ -52,7 +52,7 @@ const LOW := {"chest": Vector3(-12, 0, 0), "head": Vector3(8, 0, 0), "shift": Ve
 ## Where the fist goes compared with the physics glove while winding up, and
 ## where it carries on to after landing.
 const WIND_UP := {"jab": Vector3(0, 0, 0.01), "cross": Vector3(0.0, -0.01, 0.04), "hook": Vector3(-0.10, -0.03, 0.04), "uppercut": Vector3(-0.02, -0.10, 0.05)}
-const CARRY_ON := {"jab": Vector3(0, 0, -0.03), "cross": Vector3(-0.02, -0.01, -0.05), "hook": Vector3(-0.14, 0.0, 0.05), "uppercut": Vector3(-0.03, 0.16, 0.06)}
+const CARRY_ON := {"jab": Vector3(0, 0, 0), "cross": Vector3(-0.01, -0.01, 0), "hook": Vector3(-0.10, 0.0, 0.03), "uppercut": Vector3(-0.02, 0.13, 0.03)}
 const FOLLOW_TIME := {"jab": 0.04, "cross": 0.07, "hook": 0.09, "uppercut": 0.10}
 
 var hips := Vector3.ZERO
@@ -72,6 +72,8 @@ var _glove: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _glove_vel: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _held: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]   # where the fist landed
 var _hold := [0.0, 0.0]         # 1 = fist stays out there, 0 = back with physics
+var just_landed := [false, false]   # this punch has just ended and needs placing
+var hit_zone := ["", ""]        # what it hit ("" = nothing)
 var _stage := ["", ""]
 var _stage_time := [0.0, 0.0]
 var _last_hand := 0
@@ -91,6 +93,7 @@ func setup(b: Boxer) -> void:
 		_now[k] = STAND[k]
 		_vel[k] = STAND[k] * 0.0
 	b.got_hit.connect(_on_hit)
+	b.landed_hit.connect(func(info): hit_zone[info.hand] = info.zone)
 
 
 func update(delta: float) -> void:
@@ -131,6 +134,27 @@ func fist(hand: int, glove: Vector3) -> Vector3:
 	return frame * (at.lerp(_held[hand], _hold[hand]) + _glove[hand])
 
 
+## The punch has arrived: keep the fist you see right here for a moment.
+func land(hand: int, at: Vector3) -> void:
+	_held[hand] = Transform3D(_b.get_facing_basis(), _b.get_center()).affine_inverse() * at
+	_hold[hand] = 1.0
+	_glove[hand] = Vector3.ZERO
+	_glove_vel[hand] = Vector3.ZERO
+	just_landed[hand] = false
+
+
+## Is this fist on its way out, landing or coming back?
+func is_busy(hand: int) -> bool:
+	return _stage[hand] != "" or _hold[hand] > 0.05
+
+
+## 0 = just thrown, 1 = about to land: how far to trust the eye over physics.
+func homing(hand: int) -> float:
+	if not _b.arm_is_extending(hand):
+		return 0.0
+	return smoothstep(0.3, 0.75, _b._arm_time[hand] / _b._arm_extend_len[hand])
+
+
 func _name_of(hand: int) -> String:
 	match _b._arm_kind[hand]:
 		Boxer.Punch.HOOK: return "hook"
@@ -148,11 +172,11 @@ func _update_stage(hand: int, delta: float) -> void:
 		_stage[hand] = "load" if share < (0.2 if _b._arm_kind[hand] == Boxer.Punch.STRAIGHT else 0.4) else "hit"
 		if was in ["", "follow"]:
 			_last_hand = hand
+			hit_zone[hand] = ""
 	elif was in ["load", "hit"]:
 		_stage[hand] = "follow"
 		_stage_time[hand] = 0.0
-		_held[hand] = Transform3D(_b.get_facing_basis(), _b.get_center()).affine_inverse() * _b.get_glove_position(hand)
-		_hold[hand] = 1.0
+		just_landed[hand] = true
 	elif was == "follow" and _stage_time[hand] > FOLLOW_TIME[_name_of(hand)]:
 		_stage[hand] = ""
 	if _stage[hand] != "follow":
