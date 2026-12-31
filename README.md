@@ -80,6 +80,7 @@ or pull back from anything.
 | `scripts/boxer.gd` | The boxer's body, springs, punches, stamina, damage, knockdowns |
 | `scripts/boxer_skin.gd` | Wraps the character model around the physics body, and recolours it |
 | `art/` | The boxer model (made with Meshy) and its textures |
+| `assets/` | Full-size original files from Meshy. The game skips this folder; slimmed copies go in `art/` |
 | `scripts/poses.gd` | The ghost poses (guard, cover up, jab, cross) as angles you can edit |
 | `scripts/ai_boxer.gd` | The computer boxer |
 | `scripts/player_controller.gd` | Keyboard controls |
