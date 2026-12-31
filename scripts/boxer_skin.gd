@@ -55,8 +55,8 @@ const TOES := [-12.0, -42.0]    # which way the toes point (degrees, minus = to 
 const HEEL := [0.0, 8.0]       # the back heel is a little off the floor
 const CROUCH := 0.07            # hips sit this much lower so the knees stay bent
 const STEP_TRIGGER := 0.15      # a foot this far out of place takes a step
-const STEP_TIME := 0.17
-const STEP_LIFT := 0.02
+const STEP_TIME := 0.24
+const STEP_TIME_FAST := 0.14    # when he is really moving
 
 var _boxer: Boxer
 var _style := BodyLanguage.new()
@@ -98,7 +98,7 @@ func setup(b: Boxer) -> void:
 		m.material_override = mat
 		m.extra_cull_margin = 2.0
 	for i in 2:
-		_feet.append({"at": _foot_home(i), "yaw": b.get_facing_basis().get_euler().y, "t": 1.0, "from": Vector3.ZERO, "from_yaw": 0.0})
+		_feet.append({"at": _foot_home(i), "yaw": b.get_facing_basis().get_euler().y, "t": 1.0, "goal": Vector3.ZERO, "from": Vector3.ZERO, "from_yaw": 0.0})
 	_follow()
 	_place_arms([self])
 
@@ -123,7 +123,7 @@ func _foe() -> BoxerSkin:
 
 ## Where a foot wants to be, on the floor.
 func _foot_home(i: int) -> Vector3:
-	var at: Vector3 = _boxer.get_center() + _boxer.get_facing_basis() * (STANCE[i] + _style.shuffle + (_style.step if i == 0 else Vector3.ZERO))
+	var at: Vector3 = _boxer.get_center() + _boxer.get_facing_basis() * (STANCE[i] + _style.shuffle + _style.stumble + (_style.step if i == 0 else Vector3.ZERO))
 	at.y = 0.0
 	return at
 
@@ -134,7 +134,7 @@ func _step_feet(delta: float) -> void:
 	var vel: Vector3 = _boxer.parts["pelvis"].linear_velocity
 	vel.y = 0.0
 	var pace := clampf(vel.length() / Boxer.MOVE_SPEED, 0.0, 1.0)
-	var step_time := lerpf(STEP_TIME, 0.12, pace)
+	var step_time := lerpf(STEP_TIME, STEP_TIME_FAST, clampf(pace * 1.4, 0.0, 1.0))
 	for i in _feet.size():
 		var f := _feet[i]
 		var home := _foot_home(i)
@@ -145,12 +145,17 @@ func _step_feet(delta: float) -> void:
 		elif f.t < 1.0:
 			f.t = minf(f.t + delta / step_time, 1.0)
 			# Land a little ahead of the hips, so they pass over the foot.
-			var goal: Vector3 = home + vel * step_time * 0.9
+			# If the plan changes mid-step the foot bends its path, it doesn't jump.
+			f.goal = f.goal.lerp(home + vel * step_time * 0.9, 1.0 - exp(-12.0 * delta))
+			var goal: Vector3 = f.goal
 			var e := smoothstep(0.0, 1.0, f.t)
 			f.at = f.from.lerp(goal, e)
 			f.yaw = lerp_angle(f.from_yaw, facing, e)
 	# Only one foot leaves the floor at a time: the one most out of place.
-	var trigger := lerpf(0.09, STEP_TRIGGER, clampf(pace * 3.0, 0.0, 1.0))
+	# Mid-punch his feet stay down and push, unless he is badly out of place
+	# or this punch steps in.
+	var driving: bool = _boxer.is_mid_punch() and _style.step.length() < 0.01
+	var trigger := 0.24 if driving else lerpf(0.09, STEP_TRIGGER, clampf(pace * 3.0, 0.0, 1.0))
 	var worst := -1
 	var worst_by := 1.0
 	for i in _feet.size():
@@ -165,6 +170,7 @@ func _step_feet(delta: float) -> void:
 		var f := _feet[worst]
 		f.from = f.at
 		f.from_yaw = f.yaw
+		f.goal = _foot_home(worst) + vel * step_time * 0.9
 		f.t = 0.0
 
 
@@ -186,6 +192,11 @@ func _follow() -> void:
 	_torso(at, pelvis.basis, chest.basis, head.basis)
 	var skull: Vector3 = _pose["Head"] * Vector3(0, 0.10, 0)
 	var off := head.origin + facing * _style.shift - skull
+	# With one foot in the air his weight goes over the other one.
+	for i in 2:
+		if _feet[i].t < 1.0:
+			var other: Vector3 = _feet[1 - i].at - pelvis.origin
+			off += Vector3(other.x, -0.05, other.z) * 0.14 * sin(PI * _feet[i].t)
 	off.y = clampf(off.y, -0.22, 0.05)
 	_torso(at + off * _planted, pelvis.basis, chest.basis, head.basis)
 
@@ -409,14 +420,18 @@ func _leg(left: bool) -> void:
 	var c := rest_knee.distance_to(rest_ankle)
 
 	# Planted leg: ankle over the planted foot, knee bent over the toes.
+	# A step peels off the heel, skims the canvas and settles on the ball of
+	# the foot. Longer steps come up a little higher.
 	var lift: float = sin(PI * f.t) if f.t < 1.0 else 0.0
+	var peel: float = sin(PI * minf(f.t * 1.25, 1.0)) if f.t < 1.0 else 0.0
+	var reach: float = clampf(f.from.distance_to(f.at) if f.t < 1.0 else 0.0, 0.0, 0.3)
 	var flat := Basis(Vector3.UP, f.yaw + deg_to_rad(TOES[i]))
 	var toes := flat.rotated(Vector3.UP, deg_to_rad(_style.toes[i]))
-	var heel := deg_to_rad(maxf(HEEL[i] + lift * 7.0 + _style.heels[i], 0.0))
+	var heel := deg_to_rad(maxf(HEEL[i] + peel * 16.0 + _style.heels[i], 0.0))
 	var foot_turn := toes * Basis(Vector3.RIGHT, -heel)
 	# He pivots on the ball of the foot, so the heel swings round it.
 	var ankle: Vector3 = f.at + flat * Vector3(0, 0, -0.13) + toes * Vector3(0, 0, 0.13 * cos(heel))
-	ankle.y = rest_ankle.y + sin(heel) * 0.13 + lift * STEP_LIFT
+	ankle.y = rest_ankle.y + sin(heel) * 0.13 + lift * (0.012 + reach * 0.08)
 	var to_ankle := ankle - hip
 	var d := clampf(to_ankle.length(), 0.3, a + c - 0.002)
 	var dir := to_ankle.normalized()

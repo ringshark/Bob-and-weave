@@ -30,8 +30,8 @@ const PUNCHES := {
 	# Cross: the back hip and shoulder drive all the way through.
 	"cross": {
 		"load": {"hips": Vector3(0, -4, 0), "chest": Vector3(0, -7, -2), "shift": Vector3(0.01, -0.02, 0.01)},
-		"hit": {"hips": Vector3(-3, 44, 0), "chest": Vector3(-6, 42, 4), "head": Vector3(-4, 8, 3), "shift": Vector3(-0.03, -0.04, -0.02), "toes": Vector2(0, 38), "heels": Vector2(0, 32)},
-		"follow": {"hips": Vector3(-3, 46, 0), "chest": Vector3(-8, 45, 5), "head": Vector3(-4, 10, 4), "shift": Vector3(-0.04, -0.04, -0.02), "toes": Vector2(0, 40), "heels": Vector2(0, 34)},
+		"hit": {"hips": Vector3(-3, 44, 0), "chest": Vector3(-6, 42, 4), "head": Vector3(-4, 8, 3), "shift": Vector3(-0.03, -0.04, -0.04), "step": Vector3(0, 0, -0.07), "toes": Vector2(0, 38), "heels": Vector2(0, 32)},
+		"follow": {"hips": Vector3(-3, 46, 0), "chest": Vector3(-8, 45, 5), "head": Vector3(-4, 10, 4), "shift": Vector3(-0.04, -0.04, -0.05), "step": Vector3(0, 0, -0.07), "toes": Vector2(0, 40), "heels": Vector2(0, 34)},
 	},
 	# Hook: a short coil, then the whole body turns as one with the elbow up.
 	"hook": {
@@ -53,6 +53,14 @@ const LOW := {"chest": Vector3(-12, 0, 0), "head": Vector3(8, 0, 0), "shift": Ve
 ## where it carries on to after landing.
 const WIND_UP := {"jab": Vector3(0, 0, 0.01), "cross": Vector3(0.0, -0.01, 0.04), "hook": Vector3(-0.10, -0.03, 0.04), "uppercut": Vector3(-0.02, -0.10, 0.05)}
 const CARRY_ON := {"jab": Vector3(0, 0, 0), "cross": Vector3(-0.01, -0.01, 0), "hook": Vector3(-0.10, 0.0, 0.03), "uppercut": Vector3(-0.02, 0.13, 0.03)}
+## A punch starts in the floor: feet and hips go first, then the shoulders,
+## and the head comes along last. How fast each part moves (1 = normal) ...
+const CHAIN := {"toes": 1.2, "heels": 1.2, "hips": 1.1, "shift": 0.9, "chest": 0.95, "head": 0.6, "step": 1.0}
+## ... how quickly each settles afterwards ...
+const SETTLE := {"toes": 8.0, "heels": 8.0, "hips": 11.0, "shift": 8.0, "chest": 13.0, "head": 9.0, "step": 9.0}
+## ... and how many seconds ahead of the fist the lower body is.
+const LEAD := 0.045
+
 const FOLLOW_TIME := {"jab": 0.04, "cross": 0.07, "hook": 0.09, "uppercut": 0.10}
 
 var hips := Vector3.ZERO
@@ -61,7 +69,8 @@ var head := Vector3.ZERO
 var shift := Vector3.ZERO       # moves the whole upper body (feet stay put)
 var toes := Vector2.ZERO        # extra turn of [left, right] foot
 var heels := Vector2.ZERO       # extra lift of each heel
-var step := Vector3.ZERO        # the front foot steps this far
+var step := Vector3.ZERO        # the front foot has stepped this far, and stays a while
+var stumble := Vector3.ZERO     # both feet: knocked this way by a punch
 var shuffle := Vector3.ZERO     # both feet: restless little adjustments
 var elbow := [0.0, 0.0]         # 1 = elbow lifted level with the fist (hooks)
 
@@ -77,6 +86,8 @@ var hit_zone := ["", ""]        # what it hit ("" = nothing)
 var _stage := ["", ""]
 var _stage_time := [0.0, 0.0]
 var _last_hand := 0
+var _flavour := Vector3.ONE     # no two punches are quite the same: [size, tilt, dip]
+var _rattled := 0.0             # 1 = just been hit, so his own punch falls apart
 var _reel := {"head": Vector3.ZERO, "chest": Vector3.ZERO, "shift": Vector3.ZERO}
 var _reel_vel := {"head": Vector3.ZERO, "chest": Vector3.ZERO, "shift": Vector3.ZERO}
 # His own dice, so looks never change how a fight plays out.
@@ -93,7 +104,7 @@ func setup(b: Boxer) -> void:
 		_now[k] = STAND[k]
 		_vel[k] = STAND[k] * 0.0
 	b.got_hit.connect(_on_hit)
-	b.landed_hit.connect(func(info): hit_zone[info.hand] = info.zone)
+	b.landed_hit.connect(_on_landed)
 
 
 func update(delta: float) -> void:
@@ -105,11 +116,15 @@ func update(delta: float) -> void:
 	# Snap into punches, ease out of them.
 	var stage: String = _stage[_last_hand]
 	var omega: float = {"load": 34.0, "hit": 36.0, "follow": 26.0}.get(stage, 15.0)
+	omega *= 1.0 - 0.45 * _rattled
+	_rattled = move_toward(_rattled, 0.0, delta * 3.5)
+	stumble *= exp(-1.6 * delta)
 	var steps := clampi(ceili(delta * 120.0), 1, 12)
 	var dt := minf(delta, 0.1) / steps
 	for n in steps:
 		for k in _now:
-			_vel[k] += ((want[k] - _now[k]) * omega * omega - _vel[k] * 1.5 * omega) * dt
+			var w: float = omega * CHAIN[k] if stage != "" else SETTLE[k]
+			_vel[k] += ((want[k] - _now[k]) * w * w - _vel[k] * (1.3 if k == "head" else 1.5) * w) * dt
 			_now[k] += _vel[k] * dt
 		for hand in 2:
 			var w: float = 45.0 if _stage[hand] in ["load", "hit"] else 22.0
@@ -124,7 +139,12 @@ func update(delta: float) -> void:
 	shift = _now.shift + _reel.shift
 	toes = _now.toes
 	heels = _now.heels
-	step = want.step
+	# A foot that has stepped in stays there until he resets, instead of
+	# hopping straight back.
+	if want.step.length() > 0.01:
+		step = want.step
+	else:
+		step = step.move_toward(Vector3.ZERO, 0.16 * delta)
 
 
 ## Where the fist you see should be, given where the physics glove is.
@@ -139,7 +159,9 @@ func land(hand: int, at: Vector3) -> void:
 	_held[hand] = Transform3D(_b.get_facing_basis(), _b.get_center()).affine_inverse() * at
 	_hold[hand] = 1.0
 	_glove[hand] = Vector3.ZERO
-	_glove_vel[hand] = Vector3.ZERO
+	# The glove bounces back a touch off whatever it hit.
+	var bounce: float = {"": 0.0, "guard": 1.1}.get(hit_zone[hand], 0.6)
+	_glove_vel[hand] = Vector3(0, -0.15, 1.0) * bounce
 	just_landed[hand] = false
 
 
@@ -173,6 +195,7 @@ func _update_stage(hand: int, delta: float) -> void:
 		if was in ["", "follow"]:
 			_last_hand = hand
 			hit_zone[hand] = ""
+			_flavour = Vector3(_dice.randf_range(0.85, 1.12), _dice.randf_range(-5.0, 5.0), _dice.randf_range(-0.02, 0.012))
 	elif was in ["load", "hit"]:
 		_stage[hand] = "follow"
 		_stage_time[hand] = 0.0
@@ -208,21 +231,51 @@ func _wanted(facing: Basis) -> Dictionary:
 	want.chest += Vector3(v.z * 5.0, 0, -v.x * 4.0).limit_length(9.0)
 
 	# Every second or two he resets his feet.
-	if _t > _next_shuffle:
+	if _t > _next_shuffle and not _b.is_punching():
 		_next_shuffle = _t + _dice.randf_range(0.7, 1.8)
 		shuffle = Vector3(_dice.randf_range(-0.06, 0.06), 0, _dice.randf_range(-0.09, 0.07))
-	want.shift += shuffle * 0.45 * _rest
+	want.shift += shuffle * 0.45 * _rest + stumble * 0.5
 
 	var stage: String = _stage[_last_hand]
 	if stage != "":
 		var punch := _name_of(_last_hand)
-		_add(want, PUNCHES[punch][stage], _last_hand == Boxer.Hand.LEFT and punch != "jab")
+		var mirror := _last_hand == Boxer.Hand.LEFT and punch != "jab"
+		# Hit in the middle of his own punch, he loses most of it.
+		var size := _flavour.x * (1.0 - 0.7 * _rattled)
+		var pose: Dictionary = PUNCHES[punch][stage]
+		var below := _lower_stage(stage)
+		for k in pose:
+			if not k in LOWER:
+				_add(want, {k: pose[k]}, mirror, size)
+		for k in LOWER:
+			if PUNCHES[punch][below].has(k):
+				_add(want, {k: PUNCHES[punch][below][k]}, mirror, size)
+		want.chest.z += _flavour.y
+		want.shift.y += _flavour.z
+		if mirror:
+			# From a side-on stance the left hand has further to coil and less to turn.
+			want.hips.y += 14.0
+			want.chest.y += 16.0
 		if _b._arm_target[_last_hand] == Boxer.Target.BODY:
-			_add(want, LOW, false)
+			_add(want, LOW, false, 1.0 - 0.5 * _rattled)
+	# His weight goes with the front foot.
+	want.shift += step * 0.35
 	return want
 
 
-func _add(want: Dictionary, extra: Dictionary, mirror: bool) -> void:
+const LOWER := ["hips", "toes", "heels", "step"]
+
+## The hips and feet are a moment ahead of the fist.
+func _lower_stage(stage: String) -> String:
+	if stage == "load":
+		var kind: int = _b._arm_kind[_last_hand]
+		var loaded: float = _b._arm_extend_len[_last_hand] * (0.2 if kind == Boxer.Punch.STRAIGHT else 0.4)
+		if _b._arm_time[_last_hand] > loaded - LEAD:
+			return "hit"
+	return stage
+
+
+func _add(want: Dictionary, extra: Dictionary, mirror: bool, size := 1.0) -> void:
 	for k in extra:
 		var e = extra[k]
 		if mirror:
@@ -231,11 +284,7 @@ func _add(want: Dictionary, extra: Dictionary, mirror: bool) -> void:
 				"shift", "step": e = Vector3(-e.x, e.y, e.z)
 				"toes": e = Vector2(-e.y, -e.x)
 				"heels": e = Vector2(e.y, e.x)
-		want[k] += e
-	# From a side-on stance the left hand has further to coil and less to turn.
-	if mirror:
-		want.hips.y += 14.0
-		want.chest.y += 16.0
+		want[k] += e * size
 
 
 func _wanted_glove(hand: int) -> Vector3:
@@ -261,10 +310,26 @@ func _wanted_glove(hand: int) -> Vector3:
 	return home + float_by - Vector3(0, 0.07 * tired, 0)
 
 
+## Feel his own punch land: the shock comes back up the arm, stops the
+## shoulders and settles him onto his feet.
+func _on_landed(info: Dictionary) -> void:
+	hit_zone[info.hand] = info.zone
+	var hard := clampf(info.raw / 14.0, 0.2, 1.3)
+	var turning := -1.0 if info.hand == Boxer.Hand.LEFT else 1.0
+	_reel_vel.chest += Vector3(70.0, -210.0 * turning, 40.0 * turning) * hard
+	_reel_vel.head += Vector3(-90.0, -60.0 * turning, 0.0) * hard
+	_reel_vel.shift += Vector3(0.0, -0.35, 0.30) * hard
+
+
 ## Reel from a punch in the direction it was travelling.
 func _on_hit(info: Dictionary) -> void:
 	var d: Vector3 = _b.get_facing_basis().inverse() * info.dir
 	var hard := clampf(info.raw / 14.0, 0.25, 1.6)
+	if info.zone != "guard":
+		_rattled = maxf(_rattled, clampf(hard * 0.8, 0.3, 1.0))
+	# A good shot makes him give ground: his feet have to catch up.
+	var push := Vector3(d.x, 0.0, maxf(d.z, 0.0)) * hard * (0.05 if info.zone == "guard" else 0.12)
+	stumble = (stumble + push).limit_length(0.18)
 	match info.zone:
 		"head":
 			_reel_vel.head += Vector3(d.z * 420.0 + maxf(d.y, 0.0) * 520.0, -d.x * 700.0, -d.x * 380.0) * hard

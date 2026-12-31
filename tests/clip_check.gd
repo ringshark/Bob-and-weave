@@ -17,6 +17,11 @@ var glove_in := []
 var gaps := []
 var pending := []
 var timing := []
+var foot_was := {}
+var foot_jump := []             # how far a drawn foot moves per frame (cm)
+var foot_steps := 0
+var foot_quick := 0             # steps begun within 0.1 s of that foot landing
+var frames := 0
 
 
 func setup(boxers: Array) -> void:
@@ -86,7 +91,29 @@ func _mid(g: PackedVector3Array) -> Vector3:
 	return m
 
 
+## Jittery feet show up as jumps, or as steps straight after a step.
+func _watch_feet() -> void:
+	frames += 1
+	for me in 2:
+		if skins[me]._boxer.is_down or skins[me]._planted < 1.0:
+			foot_was.clear()
+			continue
+		for i in 2:
+			var at: Vector3 = skins[me]._pose["LeftFoot" if i == 0 else "RightFoot"].origin
+			var moving: bool = skins[me]._feet[i].t < 1.0
+			var was: Array = foot_was.get(me * 2 + i, [at, moving, 99])
+			foot_jump.append(at.distance_to(was[0]) * 100.0)
+			if at.distance_to(was[0]) > 0.09 and get_parent().main.options.has("clipwhere"):
+				print("JUMP t=%.2f boxer %d foot %d %.1f cm, step at %.2f, planted spot moved %.1f, hips-to-ankle %.2f, stage '%s'" % [get_parent()._t, me, i, at.distance_to(was[0]) * 100.0, skins[me]._feet[i].t, skins[me]._feet[i].at.distance_to(was[3]) * 100.0 if was.size() > 3 else 0.0, at.distance_to(skins[me]._pose["LeftUpLeg" if i == 0 else "RightUpLeg"].origin), skins[me]._style._stage[skins[me]._style._last_hand]])
+			if moving and not was[1]:
+				foot_steps += 1
+				if was[2] < 6:
+					foot_quick += 1
+			foot_was[me * 2 + i] = [at, moving, 0 if moving else was[2] + 1, skins[me]._feet[i].at]
+
+
 func _process(_d: float) -> void:
+	_watch_feet()
 	for me in 2:
 		var s: BoxerSkin = skins[me]
 		var o: BoxerSkin = skins[1 - me]
@@ -134,3 +161,5 @@ func report() -> void:
 	print("TIMING %d of %d hits only counted on the way back" % [late.size(), timing.size()])
 	for x in late:
 		print("  LATE %s on %s, %.2f s after full reach, raw damage %.1f" % x)
+	foot_jump.sort()
+	print("FEET %.1f steps a second each man, %d of %d steps began right after the last, foot travel per frame: 99th percentile %.1f cm, most %.1f cm" % [foot_steps / 2.0 / (frames / 60.0), foot_quick, foot_steps, foot_jump[int(foot_jump.size() * 0.99)], foot_jump[-1]])
