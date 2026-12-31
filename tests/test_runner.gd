@@ -126,8 +126,21 @@ func _physics_process(delta: float) -> void:
 			_done["cam"] = cam
 		var at: Vector3 = main.blue.get_center()
 		at.y = float(main.options.closeup)
-		_done["cam"].look_at_from_position(at + main.blue.get_facing_basis() * Vector3(0.7, 0.05, -1.1), at)
+		_done["cam"].look_at_from_position(at + main.blue.get_facing_basis() * (Basis(Vector3.UP, deg_to_rad(float(main.options.get("around", "-32")))) * Vector3(0, 0.05, -float(main.options.get("far", "1.3")))), at)
 		_done["cam"].make_current()
+	if _test == "walk" and main.blue and _t > 2.3:
+		# The opponent walks a square: in, right, out, left.
+		main.blue.move_input = [Vector2(0, 1), Vector2(1, 0), Vector2(0, -1), Vector2(-1, 0)][int(_t - 2.3) % 4]
+	if main.options.has("feet") and int(_t * 120) % 12 == 0:
+		# Where each foot really is, compared with the hips (right, forward) and the floor.
+		var bx: Boxer = main.blue
+		var sk: BoxerSkin = bx.find_children("*", "BoxerSkin", true, false)[0]
+		var line := "FEET %.2f v=%.2f" % [_t, bx.parts["pelvis"].linear_velocity.length()]
+		for n in ["LeftFoot", "RightFoot"]:
+			var at: Vector3 = sk._pose[n].origin
+			var rel: Vector3 = bx.get_facing_basis().inverse() * (at - bx.get_center())
+			line += "  %s (%.2f, %.2f) height %.2f" % [n, rel.x, -rel.z, at.y]
+		print(line)
 	if _test == "pd" and int(_t * 120) % 30 == 0:
 		var errs: Dictionary = main.red.debug_pose_errors()
 		var line := "%.2f" % _t

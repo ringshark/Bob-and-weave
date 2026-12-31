@@ -37,11 +37,23 @@ const MODEL_SKIN := Color(0.60, 0.43, 0.36)
 const GLOVE_CENTER := Vector3(0.665, 1.03, 0.075)
 const BONE := "mixamorig_"
 
+# Footwork. The feet you see plant on the canvas and step one at a time to
+# keep up with the hips. Numbers are metres and seconds, for [left, right].
+const STANCE := [Vector3(-0.18, 0, -0.20), Vector3(0.20, 0, 0.20)]  # left foot leads
+const TOES := [-12.0, -42.0]    # which way the toes point (degrees, minus = to his right)
+const HEEL := [0.0, 8.0]       # the back heel is a little off the floor
+const CROUCH := 0.07            # hips sit this much lower so the knees stay bent
+const STEP_TRIGGER := 0.15      # a foot this far out of place takes a step
+const STEP_TIME := 0.17
+const STEP_LIFT := 0.02
+
 var _boxer: Boxer
 var _skel: Skeleton3D
 var _rest := {}                 # bone name -> resting place, turned to face our way
 var _id := {}
 var _pose := {}                 # bone name -> where it is this frame
+var _feet: Array[Dictionary] = []
+var _planted := 1.0             # 1 = standing on planted feet, 0 = legs loose (knocked down)
 
 
 func setup(b: Boxer) -> void:
@@ -68,11 +80,60 @@ func setup(b: Boxer) -> void:
 	for m: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		m.material_override = mat
 		m.extra_cull_margin = 2.0
+	for i in 2:
+		_feet.append({"at": _foot_home(i), "yaw": b.get_facing_basis().get_euler().y, "t": 1.0, "from": Vector3.ZERO, "from_yaw": 0.0})
 	_follow()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_step_feet(delta)
 	_follow()
+
+
+## Where a foot wants to be, on the floor.
+func _foot_home(i: int) -> Vector3:
+	var at: Vector3 = _boxer.get_center() + _boxer.get_facing_basis() * STANCE[i]
+	at.y = 0.0
+	return at
+
+
+func _step_feet(delta: float) -> void:
+	_planted = move_toward(_planted, 0.0 if _boxer.is_down else 1.0, delta * (8.0 if _boxer.is_down else 1.2))
+	var facing := _boxer.get_facing_basis().get_euler().y
+	var vel: Vector3 = _boxer.parts["pelvis"].linear_velocity
+	vel.y = 0.0
+	var pace := clampf(vel.length() / Boxer.MOVE_SPEED, 0.0, 1.0)
+	var step_time := lerpf(STEP_TIME, 0.12, pace)
+	for i in _feet.size():
+		var f := _feet[i]
+		var home := _foot_home(i)
+		if _boxer.is_down or f.at.distance_to(home) > 0.9:
+			f.at = home
+			f.yaw = facing
+			f.t = 1.0
+		elif f.t < 1.0:
+			f.t = minf(f.t + delta / step_time, 1.0)
+			# Land a little ahead of the hips, so they pass over the foot.
+			var goal: Vector3 = home + vel * step_time * 0.9
+			var e := smoothstep(0.0, 1.0, f.t)
+			f.at = f.from.lerp(goal, e)
+			f.yaw = lerp_angle(f.from_yaw, facing, e)
+	# Only one foot leaves the floor at a time: the one most out of place.
+	var worst := -1
+	var worst_by := 1.0
+	for i in _feet.size():
+		var f := _feet[i]
+		if f.t < 0.85:
+			return
+		var by: float = f.at.distance_to(_foot_home(i)) / STEP_TRIGGER + absf(angle_difference(f.yaw, facing)) / 0.5
+		if f.t >= 1.0 and by > worst_by:
+			worst = i
+			worst_by = by
+	if worst >= 0:
+		var f := _feet[worst]
+		f.from = f.at
+		f.from_yaw = f.yaw
+		f.t = 0.0
 
 
 func _follow() -> void:
@@ -84,10 +145,12 @@ func _follow() -> void:
 	# Torso: the hips follow the hips; the spine shares out the bend between
 	# hips and chest, and the neck shares the bend between chest and head.
 	var hips: Transform3D = _rest["Hips"]
-	_place("Hips", Transform3D(pelvis.basis * hips.basis, pelvis.origin + pelvis.basis * (hips.origin - Vector3(0, 1.0, 0))))
-	_turn("Spine", "Hips", _between(pelvis.basis, chest.basis, 0.33))
-	_turn("Spine1", "Spine", _between(pelvis.basis, chest.basis, 0.67))
-	_turn("Spine2", "Spine1", chest.basis)
+	_place("Hips", Transform3D(pelvis.basis * hips.basis, pelvis.origin + pelvis.basis * (hips.origin - Vector3(0, 1.0, 0)) - Vector3(0, CROUCH * _planted, 0)))
+	# The waist makes up for the crouch, so chest and head stay where hits land.
+	var waist := CROUCH * _planted / 3.0
+	_turn("Spine", "Hips", _between(pelvis.basis, chest.basis, 0.33), waist)
+	_turn("Spine1", "Spine", _between(pelvis.basis, chest.basis, 0.67), waist)
+	_turn("Spine2", "Spine1", chest.basis, waist)
 	_turn("Neck", "Spine2", _between(chest.basis, head.basis, 0.5))
 	_turn("Head", "Neck", head.basis)
 
@@ -107,7 +170,6 @@ func _arm(left: bool, chest: Basis) -> void:
 	# elbow to suit, on the same side as the physics elbow.
 	var shoulder: Vector3 = _pose[s + "Shoulder"] * _local(s + "Shoulder", s + "Arm").origin
 	var glove := fore * Boxer.GLOVE_OFFSET
-	var elbow_hint := upper * Vector3(0, -0.14, 0)
 	var rest_shoulder: Vector3 = _rest[s + "Arm"].origin
 	var rest_elbow: Vector3 = _rest[s + "ForeArm"].origin
 	var rest_glove := Vector3(-GLOVE_CENTER.x if left else GLOVE_CENTER.x, GLOVE_CENTER.y, -GLOVE_CENTER.z)
@@ -116,26 +178,66 @@ func _arm(left: bool, chest: Basis) -> void:
 	var to_glove := glove - shoulder
 	var d := clampf(to_glove.length(), absf(a - c) + 0.01, a + c - 0.001)
 	var dir := to_glove.normalized()
-	var hint := elbow_hint - shoulder
+	# Elbows hang down and tucked in, except when a hook lifts the arm.
+	var out := -1.0 if left else 1.0
+	var lifted := clampf((-upper.basis.y).y * 1.4 + 0.9, 0.0, 1.0)
+	var tucked := (chest * Vector3(out * 0.15, -1.0, 0.35)).normalized()
+	var phys := (upper * Vector3(0, -0.14, 0) - shoulder).normalized()
+	var hint := tucked.lerp(phys, lifted if _boxer.is_hooking(0 if left else 1) else (1.0 - _planted))
 	var side := (hint - dir * hint.dot(dir)).normalized()
 	var ang := acos(clampf((a * a + d * d - c * c) / (2.0 * a * d), -1.0, 1.0))
 	var elbow := shoulder + (dir * cos(ang) + side * sin(ang)) * a
-	_aim(s + "Arm", shoulder, upper.basis, rest_elbow - rest_shoulder, elbow - shoulder)
-	_aim(s + "ForeArm", elbow, fore.basis, rest_glove - rest_elbow, glove - elbow)
+	# The elbow is a hinge: in the model it folds forward, so line that fold up
+	# with the way the arm is really bending.
+	_hinge(s + "Arm", shoulder, rest_elbow - rest_shoulder, Vector3.FORWARD, elbow - shoulder, -side)
+	_hinge(s + "ForeArm", elbow, rest_glove - rest_elbow, Vector3.FORWARD, glove - elbow, -side)
+	# As the arm straightens the fist rolls over, palm down, like a real punch.
+	var straight := smoothstep(0.75, 0.98, d / (a + c))
+	var roll := Basis((glove - elbow).normalized(), straight * deg_to_rad(60.0) * -out)
+	var hand: Transform3D = _pose[s + "ForeArm"] * _local(s + "ForeArm", s + "Hand")
+	_place(s + "Hand", Transform3D(roll * hand.basis, hand.origin))
 
 
 func _leg(left: bool) -> void:
 	var s := "Left" if left else "Right"
 	var p := "_l" if left else "_r"
+	var i := 0 if left else 1
+	var f := _feet[i]
 	var thigh := _part("thigh" + p)
 	var shin := _part("shin" + p)
 	var hip: Vector3 = _pose["Hips"] * _local("Hips", s + "UpLeg").origin
-	_aim(s + "UpLeg", hip, thigh.basis, _rest[s + "Leg"].origin - _rest[s + "UpLeg"].origin, -thigh.basis.y)
-	var knee: Vector3 = _pose[s + "UpLeg"] * _local(s + "UpLeg", s + "Leg").origin
-	_aim(s + "Leg", knee, shin.basis, _rest[s + "Foot"].origin - _rest[s + "Leg"].origin, -shin.basis.y)
-	# Standing feet lie flat on the canvas; a man who is down has loose ankles.
-	var flat := 0.0 if _boxer.is_down else 0.85
-	_turn(s + "Foot", s + "Leg", _between(shin.basis, _boxer.get_facing_basis(), flat))
+	var rest_hip: Vector3 = _rest[s + "UpLeg"].origin
+	var rest_knee: Vector3 = _rest[s + "Leg"].origin
+	var rest_ankle: Vector3 = _rest[s + "Foot"].origin
+	var a := rest_hip.distance_to(rest_knee)
+	var c := rest_knee.distance_to(rest_ankle)
+
+	# Planted leg: ankle over the planted foot, knee bent over the toes.
+	var lift: float = sin(PI * f.t) if f.t < 1.0 else 0.0
+	var toes := Basis(Vector3.UP, f.yaw + deg_to_rad(TOES[i]))
+	var heel := deg_to_rad(HEEL[i] + lift * 7.0)
+	var foot_turn := toes * Basis(Vector3.RIGHT, -heel)
+	var ankle: Vector3 = f.at + Vector3(0, rest_ankle.y + sin(heel) * 0.16 + lift * STEP_LIFT, 0)
+	var to_ankle := ankle - hip
+	var d := clampf(to_ankle.length(), 0.3, a + c - 0.002)
+	var dir := to_ankle.normalized()
+	var ahead := toes * Vector3(-0.1 if left else 0.1, 0, -1)
+	var bend := (ahead - dir * ahead.dot(dir)).normalized()
+	var ang := acos(clampf((a * a + d * d - c * c) / (2.0 * a * d), -1.0, 1.0))
+	var knee := hip + (dir * cos(ang) + bend * sin(ang)) * a
+	ankle = hip + dir * d
+
+	# Loose leg: whatever the physics leg is doing (knocked down).
+	var loose_knee := hip - thigh.basis.y * a
+	var loose_ankle := loose_knee - shin.basis.y * c
+	knee = loose_knee.lerp(knee, _planted)
+	ankle = loose_ankle.lerp(ankle, _planted)
+	var front := (-thigh.basis.z).lerp(bend, _planted).normalized()
+	var shin_front := (-shin.basis.z).lerp(bend, _planted).normalized()
+	_hinge(s + "UpLeg", hip, rest_knee - rest_hip, Vector3.FORWARD, knee - hip, front)
+	knee = _pose[s + "UpLeg"] * _local(s + "UpLeg", s + "Leg").origin
+	_hinge(s + "Leg", knee, rest_ankle - rest_knee, Vector3.FORWARD, ankle - knee, shin_front)
+	_turn(s + "Foot", s + "Leg", _between(shin.basis, foot_turn, _planted))
 
 
 func _part(part_name: String) -> Transform3D:
@@ -153,16 +255,22 @@ func _local(parent: String, bone: String) -> Transform3D:
 
 
 ## Hang a bone on its parent, turned by `b` away from its resting angle.
-func _turn(bone: String, parent: String, b: Basis) -> void:
-	_place(bone, Transform3D(b * _rest[bone].basis, _pose[parent] * _local(parent, bone).origin))
+## `longer` stretches the gap between the two a little.
+func _turn(bone: String, parent: String, b: Basis, longer := 0.0) -> void:
+	var gap := _local(parent, bone).origin
+	_place(bone, Transform3D(b * _rest[bone].basis, _pose[parent] * (gap * (1.0 + longer / gap.length()))))
 
 
-## Point a limb along `want`. `b` is the physics limb's rotation, which decides
-## how the limb is rolled; `rest_dir` is where the limb points in the model.
-func _aim(bone: String, at: Vector3, b: Basis, rest_dir: Vector3, want: Vector3) -> void:
-	var hang := Basis(Quaternion(rest_dir.normalized(), Vector3.DOWN))
-	var fix := Basis(Quaternion(-b.y, want.normalized()))
-	_place(bone, Transform3D(fix * b * hang * _rest[bone].basis, at))
+## Point a limb along `want`, rolled so its front faces `front`. `rest_dir` and
+## `rest_front` are the same two directions in the resting model.
+func _hinge(bone: String, at: Vector3, rest_dir: Vector3, rest_front: Vector3, want: Vector3, front: Vector3) -> void:
+	_place(bone, Transform3D(_frame(want, front) * _frame(rest_dir, rest_front).inverse() * _rest[bone].basis, at))
+
+
+func _frame(along: Vector3, front: Vector3) -> Basis:
+	var y := along.normalized()
+	var x := y.cross(front).normalized()
+	return Basis(x, y, x.cross(y))
 
 
 func _place(bone: String, world: Transform3D) -> void:
