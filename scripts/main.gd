@@ -1,7 +1,7 @@
 class_name Main
 extends Node3D
 ## Sets up the game: the ring, the boxers, the camera and the menu.
-## Modes: "menu" (two computer boxers spar behind the menu), "fight" (a quick
+## Modes: "arcade" (the animated test version of a quick fight), "menu" (two computer boxers spar behind the menu), "fight" (a quick
 ## one-round fight), "gym" (career: train between fights), "career" (the next
 ## fight on your career ladder) and "bag" (practise on the heavy bag).
 
@@ -37,7 +37,7 @@ func _ready() -> void:
 	fx.enabled_freeze = options.get("fx", "1") != "0"
 	add_child(fx)
 	match mode:
-		"fight":
+		"fight", "arcade":
 			_start_fight(not options.has("autoplay"))
 		"career":
 			career = _load_career()
@@ -83,7 +83,7 @@ func _start_gym() -> void:
 
 
 func _make_boxer(team: int, pos: Vector3, face: Vector3, trunks: Color, gloves: Color, skin: Color, label: String, stats := {}) -> Boxer:
-	var b := Boxer.new()
+	var b := ArcadeBoxer.new() if mode == "arcade" else Boxer.new()
 	b.team = team
 	b.display_name = label
 	b.trunks_color = trunks
@@ -187,6 +187,8 @@ func _start_bag() -> void:
 
 
 func _controls_hint() -> String:
+	if mode == "arcade":
+		return "TEST: recorded boxing moves. Jab and cross only for now: every punch on the left is a jab, on the right a cross. Moving, blocking and leaning work as usual."
 	if DisplayServer.is_touchscreen_available():
 		return "Left thumb: move.  Right thumb: flick up = jab / cross, sideways = hook, down = uppercut.  Flick from low down = body.  Hold COVER: block, and lean with your left thumb."
 	return "WASD: move.  J K: jab, cross.  U I: hooks.  N M: uppercuts.  Shift: to the body.  Hold Space: block (WASD leans)."
@@ -213,9 +215,9 @@ func _start_menu() -> void:
 	box.anchor_bottom = 0.5
 	box.offset_left = 40
 	box.offset_right = 500
-	box.offset_top = -270
-	box.offset_bottom = 270
-	box.add_theme_constant_override("separation", 18)
+	box.offset_top = -315
+	box.offset_bottom = 315
+	box.add_theme_constant_override("separation", 14)
 	layer.add_child(box)
 	var title := Label.new()
 	title.text = "BOB AND WEAVE"
@@ -230,10 +232,10 @@ func _start_menu() -> void:
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.modulate = Color(1, 1, 1, 0.7)
 	box.add_child(sub)
-	for item in [["Career", "gym"], ["Quick fight (1 round)", "fight"], ["Heavy bag practice", "bag"]]:
+	for item in [["Career", "gym"], ["Quick fight (1 round)", "fight"], ["TEST: animated boxing", "arcade"], ["Heavy bag practice", "bag"]]:
 		var b := Button.new()
 		b.text = item[0]
-		b.custom_minimum_size = Vector2(440, 86)
+		b.custom_minimum_size = Vector2(440, 80)
 		b.add_theme_font_size_override("font_size", 30)
 		b.pressed.connect(Main_go.bind(item[1]))
 		box.add_child(b)

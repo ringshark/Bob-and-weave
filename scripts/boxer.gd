@@ -72,6 +72,9 @@ const COUNTER_SLIP := 1.6       # and off a slip, which is harder to do
 var show_character := true
 var skin: BoxerSkin
 
+## How much further apart than normal he likes to fight (metres).
+var extra_reach := 0.0
+
 ## Fight stats, trained in career mode (see career.gd). 1.0 = average.
 var power := 1.0
 var hand_speed := 1.0
@@ -160,9 +163,13 @@ func setup(spawn_position: Vector3, face_toward: Vector3) -> void:
 		for body: RigidBody3D in parts.values():
 			for m in body.find_children("*", "MeshInstance3D", true, false):
 				m.queue_free()
-		skin = BoxerSkin.new()
+		skin = _make_skin()
 		add_child(skin)
 		skin.setup(self)
+
+
+func _make_skin() -> BoxerSkin:
+	return BoxerSkin.new()
 
 
 func get_center() -> Vector3:

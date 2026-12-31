@@ -289,7 +289,7 @@ func _clear_guard(hand: int) -> void:
 			if foe._style.is_busy(other) and (not _boxer.is_covering or foe._got_through(other)):
 				# Clear the glove, and the forearm behind it.
 				var tip: Vector3 = foe._fist[other]
-				var back: Vector3 = (foe._part("upper_arm_l" if other == 0 else "upper_arm_r").origin - tip).limit_length(0.32)
+				var back: Vector3 = (foe._upper_arm_at(other) - tip).limit_length(0.32)
 				var near := Geometry3D.get_closest_point_to_segment(at + want, tip, tip + back)
 				var room := lerpf(GLOVE_SIDE * 2.0, GLOVE_SIDE + 0.05, clampf(near.distance_to(tip) / 0.15, 0.0, 1.0))
 				want += _apart(at + want, near, room) - (at + want)
@@ -324,12 +324,12 @@ func _touch(fist: Vector3, hand: int, zone: String, exact: bool) -> Vector3:
 		if zone == "body":
 			size = BODY_SIZE
 	# The glove is longer than it is wide, so it depends which way it points.
-	var knuckles: Vector3 = -_part("forearm_l" if hand == 0 else "forearm_r").basis.y
+	var knuckles := _knuckles(hand)
 	var facing_it := maxf(knuckles.dot((shape.origin - fist).normalized()), 0.0)
 	# A punch that carries past the middle still stops on the near side: the far
 	# side is out of reach, and the glove would be left inside him.
 	if zone != "bag" or exact:
-		var shoulder: Vector3 = _part("chest") * _boxer._shoulder_in_chest[hand]
+		var shoulder := _shoulder_at(hand)
 		var near := (shoulder - shape.origin).normalized()
 		var past := (fist - shape.origin).dot(near)
 		if past < 0.02 and (exact or fist.distance_to(shape.origin) < size.y + GLOVE_TIP):
@@ -364,6 +364,27 @@ static func _apart(at: Vector3, from: Vector3, room: float) -> Vector3:
 func _touch_guard(fist: Vector3) -> Vector3:
 	var near: Vector3 = _fist[0] if fist.distance_to(_fist[0]) < fist.distance_to(_fist[1]) else _fist[1]
 	return near + (fist - near).normalized() * (GLOVE_SIDE * 2.0 - SQUASH)
+
+
+func _knuckles(hand: int) -> Vector3:
+	return -_part("forearm_l" if hand == 0 else "forearm_r").basis.y
+
+
+func _shoulder_at(hand: int) -> Vector3:
+	return _part("chest") * _boxer._shoulder_in_chest[hand]
+
+
+func _upper_arm_at(hand: int) -> Vector3:
+	return _part("upper_arm_l" if hand == 0 else "upper_arm_r").origin
+
+
+## The front of the face, body or guard you see: where a straight punch lands.
+func surface(zone: String) -> Vector3:
+	var front := _boxer.get_facing_basis() * Vector3(0, 0, -1)
+	if zone == "guard":
+		return (_fist[0] + _fist[1]) * 0.5 + front * GLOVE_SIDE
+	var s := _shape(zone)
+	return s.origin + front * (HEAD_SIZE.z if zone == "head" else BODY_SIZE.z)
 
 
 ## Middle of the visible head or body, turned the way it is turned.

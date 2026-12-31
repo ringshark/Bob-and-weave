@@ -49,7 +49,7 @@ func _physics_process(delta: float) -> void:
 		if fb.punches_thrown != _seen_foe_punches:
 			_seen_foe_punches = fb.punches_thrown
 			var chance := 0.2 + 0.35 * skill + (0.25 if hurt else 0.0)
-			if randf() < chance and dist < 1.35:
+			if randf() < chance and dist < 1.35 + boxer.extra_reach:
 				_react_delay = randf_range(0.03, 0.12) * (1.4 - skill)
 	if _react_delay >= 0.0:
 		_react_delay -= delta
@@ -65,7 +65,7 @@ func _physics_process(delta: float) -> void:
 	boxer.cover_input = _cover_timer > 0.0
 
 	# Footwork: hold a distance just inside jab range and circle a little.
-	var ideal := 1.02 if not tired else 1.25
+	var ideal := (1.02 if not tired else 1.25) + boxer.extra_reach
 	var mv := Vector2.ZERO
 	mv.y = clampf((dist - ideal) * 3.0, -1.0, 1.0)
 	_circle_timer -= delta
@@ -80,12 +80,12 @@ func _physics_process(delta: float) -> void:
 	# Punching.
 	if not _combo.is_empty():
 		_combo[0] -= delta
-		if _combo[0] <= 0.0:
+		if _combo[0] <= 0.0 and not (boxer is ArcadeBoxer and boxer.is_mid_punch()):
 			boxer.throw_punch(_combo[1], _combo[2], _combo[3])
 			_combo = []
 		return
 	_punch_timer -= delta
-	if _punch_timer <= 0.0 and dist < 1.2 and _cover_timer <= 0.0:
+	if _punch_timer <= 0.0 and dist < 1.2 + boxer.extra_reach and _cover_timer <= 0.0:
 		var target := Boxer.Target.BODY if randf() < body_share else Boxer.Target.HEAD
 		if randf() < jab_share:
 			boxer.throw_punch(Boxer.Hand.LEFT, target)
