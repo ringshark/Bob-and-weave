@@ -29,21 +29,21 @@ const PUNCHES := {
 	},
 	# Cross: the back hip and shoulder drive all the way through.
 	"cross": {
-		"load": {"hips": Vector3(0, -8, 0), "chest": Vector3(0, -14, -4), "shift": Vector3(0.02, -0.02, 0.03)},
-		"hit": {"hips": Vector3(-4, 48, 0), "chest": Vector3(-8, 46, 6), "head": Vector3(-4, 10, 5), "shift": Vector3(-0.05, -0.04, -0.02), "toes": Vector2(0, 38), "heels": Vector2(0, 34)},
-		"follow": {"hips": Vector3(-4, 54, 0), "chest": Vector3(-12, 54, 8), "head": Vector3(-6, 14, 6), "shift": Vector3(-0.07, -0.05, -0.02), "toes": Vector2(0, 44), "heels": Vector2(0, 38)},
+		"load": {"hips": Vector3(0, -4, 0), "chest": Vector3(0, -7, -2), "shift": Vector3(0.01, -0.02, 0.01)},
+		"hit": {"hips": Vector3(-3, 44, 0), "chest": Vector3(-6, 42, 4), "head": Vector3(-4, 8, 3), "shift": Vector3(-0.03, -0.04, -0.02), "toes": Vector2(0, 38), "heels": Vector2(0, 32)},
+		"follow": {"hips": Vector3(-3, 46, 0), "chest": Vector3(-8, 45, 5), "head": Vector3(-4, 10, 4), "shift": Vector3(-0.04, -0.04, -0.02), "toes": Vector2(0, 40), "heels": Vector2(0, 34)},
 	},
-	# Hook: coil away, then whip round with the elbow up and the foot spinning.
+	# Hook: a short coil, then the whole body turns as one with the elbow up.
 	"hook": {
-		"load": {"hips": Vector3(0, -22, 0), "chest": Vector3(-6, -34, -14), "head": Vector3(0, -4, -6), "shift": Vector3(0.07, -0.07, 0.02), "heels": Vector2(12, 0)},
-		"hit": {"hips": Vector3(0, 46, 0), "chest": Vector3(-2, 44, 4), "head": Vector3(0, 10, 4), "shift": Vector3(-0.02, -0.03, 0.01), "toes": Vector2(0, 50), "heels": Vector2(0, 38)},
-		"follow": {"hips": Vector3(0, 62, 0), "chest": Vector3(-6, 72, 10), "head": Vector3(-3, 24, 8), "shift": Vector3(-0.08, -0.05, 0.0), "toes": Vector2(0, 62), "heels": Vector2(0, 42)},
+		"load": {"hips": Vector3(0, -12, 0), "chest": Vector3(-4, -18, -8), "head": Vector3(0, -2, -3), "shift": Vector3(0.04, -0.05, 0.01), "heels": Vector2(8, 0)},
+		"hit": {"hips": Vector3(0, 40, 0), "chest": Vector3(-2, 38, 3), "head": Vector3(0, 8, 2), "shift": Vector3(-0.01, -0.04, 0.0), "toes": Vector2(0, 46), "heels": Vector2(0, 34)},
+		"follow": {"hips": Vector3(0, 46, 0), "chest": Vector3(-3, 48, 5), "head": Vector3(-2, 12, 3), "shift": Vector3(-0.03, -0.04, 0.0), "toes": Vector2(0, 50), "heels": Vector2(0, 36)},
 	},
-	# Uppercut: sink and drop the shoulder, then drive up off the floor.
+	# Uppercut: a short dip of the knees and shoulder, then drive up.
 	"uppercut": {
-		"load": {"hips": Vector3(-6, -14, -4), "chest": Vector3(-20, -22, -22), "head": Vector3(8, -4, -8), "shift": Vector3(0.06, -0.15, 0.0)},
-		"hit": {"hips": Vector3(6, 30, 0), "chest": Vector3(14, 30, 10), "head": Vector3(2, 6, 4), "shift": Vector3(-0.01, 0.02, 0.02), "toes": Vector2(0, 30), "heels": Vector2(6, 34)},
-		"follow": {"hips": Vector3(8, 40, 0), "chest": Vector3(22, 42, 18), "head": Vector3(6, 10, 8), "shift": Vector3(-0.03, 0.05, 0.04), "toes": Vector2(0, 38), "heels": Vector2(12, 44)},
+		"load": {"hips": Vector3(-4, -8, -3), "chest": Vector3(-14, -14, -14), "head": Vector3(6, -2, -5), "shift": Vector3(0.04, -0.12, 0.0)},
+		"hit": {"hips": Vector3(4, 28, 0), "chest": Vector3(8, 28, 7), "head": Vector3(0, 5, 3), "shift": Vector3(0.0, 0.01, 0.01), "toes": Vector2(0, 30), "heels": Vector2(4, 32)},
+		"follow": {"hips": Vector3(5, 32, 0), "chest": Vector3(12, 32, 10), "head": Vector3(2, 6, 4), "shift": Vector3(-0.01, 0.03, 0.02), "toes": Vector2(0, 33), "heels": Vector2(8, 38)},
 	},
 }
 ## Going to the body: he bends his knees and gets down there.
@@ -51,9 +51,9 @@ const LOW := {"chest": Vector3(-12, 0, 0), "head": Vector3(8, 0, 0), "shift": Ve
 
 ## Where the fist goes compared with the physics glove while winding up, and
 ## where it carries on to after landing.
-const WIND_UP := {"jab": Vector3(0, 0, 0.03), "cross": Vector3(0.03, -0.02, 0.09), "hook": Vector3(0.10, -0.05, 0.06), "uppercut": Vector3(0.03, -0.20, 0.08)}
-const CARRY_ON := {"jab": Vector3(0, 0, -0.03), "cross": Vector3(-0.04, -0.03, -0.06), "hook": Vector3(-0.30, -0.03, 0.08), "uppercut": Vector3(-0.05, 0.32, 0.14)}
-const FOLLOW_TIME := {"jab": 0.07, "cross": 0.12, "hook": 0.17, "uppercut": 0.19}
+const WIND_UP := {"jab": Vector3(0, 0, 0.01), "cross": Vector3(0.0, -0.01, 0.04), "hook": Vector3(-0.10, -0.03, 0.04), "uppercut": Vector3(-0.02, -0.10, 0.05)}
+const CARRY_ON := {"jab": Vector3(0, 0, -0.03), "cross": Vector3(-0.02, -0.01, -0.05), "hook": Vector3(-0.14, 0.0, 0.05), "uppercut": Vector3(-0.03, 0.16, 0.06)}
+const FOLLOW_TIME := {"jab": 0.04, "cross": 0.07, "hook": 0.09, "uppercut": 0.10}
 
 var hips := Vector3.ZERO
 var chest := Vector3.ZERO
@@ -101,7 +101,7 @@ func update(delta: float) -> void:
 	var want := _wanted(facing)
 	# Snap into punches, ease out of them.
 	var stage: String = _stage[_last_hand]
-	var omega: float = {"load": 34.0, "hit": 36.0, "follow": 20.0}.get(stage, 10.0)
+	var omega: float = {"load": 34.0, "hit": 36.0, "follow": 26.0}.get(stage, 15.0)
 	var steps := clampi(ceili(delta * 120.0), 1, 12)
 	var dt := minf(delta, 0.1) / steps
 	for n in steps:
@@ -109,7 +109,7 @@ func update(delta: float) -> void:
 			_vel[k] += ((want[k] - _now[k]) * omega * omega - _vel[k] * 1.5 * omega) * dt
 			_now[k] += _vel[k] * dt
 		for hand in 2:
-			var w: float = 45.0 if _stage[hand] in ["load", "hit"] else 14.0
+			var w: float = 45.0 if _stage[hand] in ["load", "hit"] else 22.0
 			_glove_vel[hand] += ((_wanted_glove(hand) - _glove[hand]) * w * w - _glove_vel[hand] * 1.7 * w) * dt
 			_glove[hand] += _glove_vel[hand] * dt
 		for k in _reel:
@@ -156,9 +156,9 @@ func _update_stage(hand: int, delta: float) -> void:
 	elif was == "follow" and _stage_time[hand] > FOLLOW_TIME[_name_of(hand)]:
 		_stage[hand] = ""
 	if _stage[hand] != "follow":
-		_hold[hand] *= exp(-(40.0 if _stage[hand] != "" else 11.0) * delta)
+		_hold[hand] *= exp(-(40.0 if _stage[hand] != "" else 20.0) * delta)
 	var lift := 1.0 if _stage[hand] != "" and _b._arm_kind[hand] == Boxer.Punch.HOOK else 0.0
-	elbow[hand] = lerpf(elbow[hand], lift, 1.0 - exp(-(30.0 if lift > 0.0 else 9.0) * delta))
+	elbow[hand] = lerpf(elbow[hand], lift, 1.0 - exp(-(30.0 if lift > 0.0 else 16.0) * delta))
 
 
 func _wanted(facing: Basis) -> Dictionary:
@@ -219,7 +219,11 @@ func _wanted_glove(hand: int) -> Vector3:
 	var out := Vector3(side, 1, 1)
 	match _stage[hand]:
 		"load": return WIND_UP[_name_of(hand)] * out
-		"hit": return Vector3.ZERO
+		"hit":
+			# Hooks stay tight to him until the last moment, then meet the target.
+			if _name_of(hand) == "hook" and _b._arm_time[hand] < _b._arm_extend_len[hand] * 0.6:
+				return Vector3(-side * 0.14, 0, 0.02)
+			return Vector3.ZERO
 		"follow": return CARRY_ON[_name_of(hand)] * out
 	if _b.is_covering or _b.is_down:
 		return Vector3.ZERO
@@ -229,7 +233,7 @@ func _wanted_glove(hand: int) -> Vector3:
 	# Hands never still: the lead hand floats out front, the back hand by the chin.
 	var tired := 1.0 - _b.stamina / 100.0
 	var float_by := Vector3(0.025 * sin(_t * 4.3 + hand * 2.0), 0.035 * sin(_t * 5.3 + hand * 1.4), 0.04 * sin(_t * 3.7 + hand * 2.6))
-	var home := Vector3(0.02, -0.04, -0.09) if hand == Boxer.Hand.LEFT else Vector3(-0.05, 0.0, 0.04)
+	var home := Vector3(0.04, -0.02, -0.06) if hand == Boxer.Hand.LEFT else Vector3(-0.05, 0.0, 0.04)
 	return home + float_by - Vector3(0, 0.07 * tired, 0)
 
 
