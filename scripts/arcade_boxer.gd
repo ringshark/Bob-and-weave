@@ -10,12 +10,12 @@ extends Boxer
 const LAND_TIME := [0.19, 0.25]     # seconds from the flick to the punch landing
 const RECOVER_TIME := [0.26, 0.32]  # and until that hand can go again
 const RAW := [5.5, 11.0]            # how hard it lands, before his stats and tiredness
-const REACH := 1.54                 # lands if the other man's hips are this close (metres)
-const BEST_RANGE := 1.36            # he steps in to get this close ...
+const REACH := 1.40                 # lands if the other man's hips are this close (metres)
+const BEST_RANGE := 1.20            # he steps in to get this close ...
 const LUNGE := 0.30                 # ... but no further than this
 
-const ROOM := 1.42                  # they drift apart to this when nobody is pressing
-const CLOSEST := 1.16               # as close as he can get by walking in
+const ROOM := 1.27                  # they drift apart to this when nobody is pressing
+const CLOSEST := 1.07               # as close as he can get by walking in
 const DODGED := 0.13                # head this far from where it was aimed at = a miss
 const BREAKS := 7.0                 # a clean shot at least this hard stops his own punch
 
@@ -24,7 +24,7 @@ var _lunge_left := 0.0              # how much further this punch may step in
 
 
 func setup(spawn_position: Vector3, face_toward: Vector3) -> void:
-	extra_reach = 0.40
+	extra_reach = 0.25
 	super(spawn_position, face_toward)
 
 

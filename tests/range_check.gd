@@ -5,6 +5,8 @@ var main
 var dists := []
 var at_throw := []
 var straight := []
+var bent := []                  # how far the back leans forward (degrees)
+var looks := []                 # how far the face points down (degrees)
 
 
 func _ready() -> void:
@@ -33,6 +35,12 @@ func _process(_d: float) -> void:
 		if b.punches_thrown != seen[b]:
 			seen[b] = b.punches_thrown
 			at_throw.append(_gap())
+	for b in seen:
+		var k: BoxerSkin = b.skin
+		var up: Vector3 = b.get_facing_basis().inverse() * (k._pose["Neck"].origin - k._pose["Hips"].origin)
+		bent.append(rad_to_deg(atan2(-up.z, up.y)))
+		var face: Vector3 = k._shape("head").basis * Vector3(0, 0, -1)
+		looks.append(-rad_to_deg(asin(face.y)))
 	for p in pending:
 		var sk: BoxerSkin = p[0].skin
 		var s := "Left" if p[1] == 0 else "Right"
@@ -44,7 +52,7 @@ func _process(_d: float) -> void:
 
 
 func report() -> void:
-	for x in [["apart, whole fight (m)", dists], ["apart when throwing (m)", at_throw], ["elbow when a straight lands (180 = straight)", straight]]:
+	for x in [["apart, whole fight (m)", dists], ["apart when throwing (m)", at_throw], ["elbow when a straight lands (180 = straight)", straight], ["back leaning forward (degrees)", bent], ["face pointing down (degrees)", looks]]:
 		var v: Array = x[1]
 		if v.is_empty():
 			continue

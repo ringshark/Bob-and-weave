@@ -18,6 +18,11 @@ const STANCE_LOOP := [1.233, 1.80]  # end of the cross: bouncing on his feet
 const STANCE_SPEED := 0.85
 const BACK_SPEED := 1.5             # how fast the hands come home after landing
 const STAND_AT := Vector3(0.05, 0, -0.07)   # where the hips are in the recorded stance
+# The recordings are very hunched. This stands him up: degrees to lean back at
+# the hips and through the spine, and the head tips down to keep his eyes level.
+const UPRIGHT := {"hips": 6.0, "chest": 9.0, "head": -3.0}
+const HANDS_DOWN := 0.05            # standing up lifts his gloves; this brings them back to his chin
+const TALLER := 0.03                # and his knees bend this much less (metres)
 const SQUARE_UP := 9.0              # turned this much to his left, so punches point at the other man
 const LUNGE_SHARE := 0.3            # how much of the recorded lunge to keep (physics does the rest)
 
@@ -163,7 +168,7 @@ func _play(delta: float) -> void:
 	if _punch >= 0:
 		# The recorded jab sinks low; half of that keeps his fist at head height.
 		hip.y = lerpf(hip.y, 0.92, 0.5)
-		hip.z *= clampf((_boxer._gap() - 1.15) / 0.2, 0.0, 1.0)   # no room, no lunge
+		hip.z *= clampf((_boxer._gap() - 1.05) / 0.2, 0.0, 1.0)   # no room, no lunge
 	_fade = maxf(_fade - delta / _fade_time, 0.0)
 	if _fade > 0.0 and not _was.is_empty():
 		var old := smoothstep(0.0, 1.0, _fade)
@@ -196,15 +201,15 @@ func _follow() -> void:
 	var rocked := clampf((_boxer.daze - 40.0) / 60.0, 0.0, 1.0)
 	var drunk := Vector3(5.0 * sin(_clock * 3.1), 0, 8.0 * sin(_clock * 2.3)) * rocked
 	var reel: Dictionary = _style._reel
-	var hips: Vector3 = Vector3(pitch * 0.35 - 6.0 * _low, 0, -14.0 * lean.x) + reel.chest * 0.4 * REEL.chest + drunk * 0.5
-	var chest: Vector3 = Vector3(pitch - 7.0 * _cover - 15.0 * _low - 5.0 * tired + 1.5 * tired * sin(_clock * 7.0), 0, -23.0 * lean.x) + reel.chest * REEL.chest + drunk
-	var head: Vector3 = Vector3(-pitch * 0.7 + 2.0 * _cover + 12.0 * _low, 0, 10.0 * lean.x) + reel.head * REEL.head - drunk * 0.5
+	var hips: Vector3 = Vector3(UPRIGHT.hips + pitch * 0.35 - 6.0 * _low, 0, -14.0 * lean.x) + reel.chest * 0.4 * REEL.chest + drunk * 0.5
+	var chest: Vector3 = Vector3(UPRIGHT.chest + pitch - 7.0 * _cover - 15.0 * _low - 5.0 * tired + 1.5 * tired * sin(_clock * 7.0), 0, -23.0 * lean.x) + reel.chest * REEL.chest + drunk
+	var head: Vector3 = Vector3(UPRIGHT.head - pitch * 0.7 + 2.0 * _cover + 12.0 * _low, 0, 10.0 * lean.x) + reel.head * REEL.head - drunk * 0.5
 	var bend := {
 		"Hips": _styled(facing, hips),
 		"Spine": _styled(facing, chest / 3.0), "Spine1": _styled(facing, chest / 3.0), "Spine2": _styled(facing, chest / 3.0),
 		"Neck": _styled(facing, head * 0.5), "Head": _styled(facing, head * 0.5),
 	}
-	var drop := 0.30 * maxf(lean.y, 0.0) + 0.05 * absf(lean.x) + 0.04 * _cover + 0.14 * _low + 0.03 * rocked
+	var drop := -TALLER + 0.30 * maxf(lean.y, 0.0) + 0.05 * absf(lean.x) + 0.04 * _cover + 0.14 * _low + 0.03 * rocked
 	var at: Vector3 = Vector3(pelvis.origin.x, 0, pelvis.origin.z) + turn * _hip_at + facing * (reel.shift * REEL.shift + _style.stumble * 0.5) - Vector3(0, drop, 0)
 	for bone in TORSO + ARMS:
 		var here: Transform3D
@@ -256,6 +261,8 @@ func _aim_fist(hand: int) -> void:
 	# Hands up in front of the face when covering.
 	var skull := _shape("head")
 	var shell := skull.origin + facing * Vector3(-0.085 if hand == 0 else 0.085, -0.03, -0.20)
+	if not _boxer.arm_is_extending(hand):
+		fist.y -= HANDS_DOWN
 	fist = fist.lerp(shell, _cover)
 	if foe and _boxer.arm_is_extending(hand):
 		if not foe._boxer.is_leaning():
