@@ -93,6 +93,22 @@ func throw_punch(hand: int, target: int, _kind: int = Punch.STRAIGHT) -> bool:
 	return true
 
 
+## Change a punch that has only just started from the head to the body. It
+## takes a touch longer to get there, so the fist can bend its path.
+func redirect(hand: int, target: int) -> void:
+	if _arm_phase[hand] != ArmPhase.EXTEND or _arm_target[hand] == target:
+		return
+	if _arm_time[hand] > _arm_extend_len[hand] * 0.85:
+		return
+	_arm_target[hand] = target
+	_arm_aim_offset[hand] = (opponent as Boxer)._seen_offset[target]
+	_arm_time[hand] *= 1.35
+	_arm_extend_len[hand] *= 1.35
+	stamina = maxf(stamina - 2.0 / cardio, 0.0)
+	if skin:
+		(skin as ArcadeSkin).bend_punch()
+
+
 func _update_arms(delta: float) -> void:
 	for hand in 2:
 		if _arm_phase[hand] == ArmPhase.IDLE:

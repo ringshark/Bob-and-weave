@@ -44,6 +44,7 @@ var _fade_time := 0.1
 var _punch := -1                    # hand of the punch being played, -1 = none
 var _punch_t := 0.0                 # where we are in its recording
 var _landed_for := 0.0              # seconds since that punch landed
+var _bending := false
 var _stance_t := 0.0
 var _walk := 0.0                    # how much of the stepping move to mix in
 var _walk_t := 0.45
@@ -71,8 +72,14 @@ func begin_punch(hand: int) -> void:
 	_punch = hand
 	_punch_t = _clip(hand)[0]
 	_landed_for = 0.0
+	_bending = false
 	_blend_from_here(0.09)
 	_aim[hand] = _target_of(hand)
+
+
+## The punch changed target on the way: swing over to it instead of jumping.
+func bend_punch() -> void:
+	_bending = true
 
 
 func _clip(hand: int) -> Array:
@@ -266,7 +273,7 @@ func _aim_fist(hand: int) -> void:
 	fist = fist.lerp(shell, _cover)
 	if foe and _boxer.arm_is_extending(hand):
 		if not foe._boxer.is_leaning():
-			_aim[hand] = _target_of(hand)
+			_aim[hand] = _aim[hand].lerp(_target_of(hand), 1.0 - exp(-35.0 * delta)) if _bending else _target_of(hand)
 		# Ease from the recorded path onto the real target, stopping at the skin.
 		var share: float = _boxer._arm_time[hand] / _boxer._arm_extend_len[hand]
 		var goal: Vector3 = foe._boxer.get_center() + _aim[hand] - facing * Vector3(0, 0, -1) * (GLOVE_TIP - SQUASH)

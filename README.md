@@ -88,6 +88,7 @@ or pull back from anything.
 | `scripts/ai_boxer.gd` | The computer boxer |
 | `scripts/player_controller.gd` | Keyboard controls |
 | `scripts/touch_controls.gd` | iPhone two-thumb controls |
+| `scripts/button_controls.gd` | The button layout for iPhone (JAB, CROSS, BLOCK, flick to slip), used in the animated test mode. Switch it on the menu |
 | `scripts/camera_rig.gd` | Over-the-shoulder camera and knockdown views |
 | `scripts/fight.gd` | Round clock, the count, KO and decision |
 | `scripts/career.gd` | Stats, training, record, saving, and the list of opponents |

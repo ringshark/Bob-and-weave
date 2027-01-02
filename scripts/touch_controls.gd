@@ -15,6 +15,8 @@ extends Control
 
 signal punch(hand: int, target: int, kind: int)
 signal any_tap
+signal redirect(hand: int, target: int)     # change where that punch is going (see button_controls.gd)
+signal slip(dir: Vector2)
 
 const STICK_RADIUS_MM := 10.0   # drag this far for full walking speed
 const DEAD_ZONE := 0.15         # tiny drags (as a share of the radius) don't move him
@@ -234,16 +236,24 @@ func _draw() -> void:
 	draw_circle(pad, pr, Color(0, 0, 0, 0.45 if cover else 0.2))
 	_ring(pad, pr, Color(1, 1, 1, 0.5), 3.0)
 	_word(pad + Vector2(-pr, 7), "COVER", HORIZONTAL_ALIGNMENT_CENTER, pr * 2.0, 18, Color(1, 1, 1, 0.55))
-	# The punch you flicked, named for a moment so you know it registered.
+	_draw_flashes(ring)
+	_draw_left_stick("LEAN" if cover else "MOVE")
+
+
+## The punch you threw, named for a moment so you know it registered.
+func _draw_flashes(ring: float) -> void:
 	for f in _flashes:
 		var a: float = f[1] / 0.35
 		_ring(f[0], lerpf(70.0, 40.0, a), Color(1, 0.9, 0.5, 0.6 * a), 4.0)
 		_word(f[0] + Vector2(-110, -ring - 16), f[2], HORIZONTAL_ALIGNMENT_CENTER, 220, 22, Color(1, 0.9, 0.5, a))
-	# Left stick, drawn where the thumb is.
+
+## Left stick, drawn where the thumb is.
+func _draw_left_stick(label: String) -> void:
+	var view := get_viewport_rect().size
 	if _left_id != -1:
 		var r := STICK_RADIUS_MM * _px_per_mm
 		_ring(_left_origin, r, Color(1, 1, 1, 0.25), 3.0)
 		var knob := _left_origin + (_left_pos - _left_origin).limit_length(r)
 		draw_circle(knob, r * 0.35, Color(0, 0, 0, 0.35))
 	else:
-		_word(Vector2(view.x * 0.03, view.y * 0.95), "LEAN" if cover else "MOVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, text)
+		_word(Vector2(view.x * 0.03, view.y * 0.95), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.65))

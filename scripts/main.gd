@@ -6,6 +6,9 @@ extends Node3D
 ## fight on your career ladder) and "bag" (practise on the heavy bag).
 
 static var mode := ""
+## Which touch controls the animated test mode uses: buttons or flicks.
+static var use_buttons := true
+const SETTINGS := "user://settings.cfg"
 
 var options := {}
 var ring: Ring
@@ -23,6 +26,8 @@ var _game_time := 0.0
 
 func _ready() -> void:
 	_read_options()
+	if options.has("controls"):
+		use_buttons = options.controls == "buttons"
 	if mode == "":
 		mode = options.get("mode", "menu")
 	if options.has("seed"):
@@ -116,7 +121,7 @@ func _add_hud_and_camera(target: Node3D) -> void:
 	add_child(hud)
 	hud.watch(red, blue if target == blue else null)
 	hud.menu_pressed.connect(func(): Main_go("menu"))
-	touch = TouchControls.new()
+	touch = ButtonControls.new() if mode == "arcade" and use_buttons else TouchControls.new()
 	hud.add_child(touch)
 
 
@@ -188,6 +193,8 @@ func _start_bag() -> void:
 
 func _controls_hint() -> String:
 	if mode == "arcade":
+		if use_buttons and DisplayServer.is_touchscreen_available():
+			return "Tap JAB or CROSS. Swipe down on it = body. Hold BLOCK, slide onto a punch to counter. Left thumb: drag to move, quick flick to slip or duck."
 		return "TEST: recorded boxing moves. Jab and cross only for now: every punch on the left is a jab, on the right a cross. Moving, blocking and leaning work as usual."
 	if DisplayServer.is_touchscreen_available():
 		return "Left thumb: move.  Right thumb: flick up = jab / cross, sideways = hook, down = uppercut.  Flick from low down = body.  Hold COVER: block, and lean with your left thumb."
@@ -232,13 +239,37 @@ func _start_menu() -> void:
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.modulate = Color(1, 1, 1, 0.7)
 	box.add_child(sub)
+	var settings := ConfigFile.new()
+	if settings.load(SETTINGS) == OK:
+		use_buttons = settings.get_value("test", "buttons", true)
 	for item in [["Career", "gym"], ["Quick fight (1 round)", "fight"], ["TEST: animated boxing", "arcade"], ["Heavy bag practice", "bag"]]:
 		var b := Button.new()
 		b.text = item[0]
 		b.custom_minimum_size = Vector2(440, 80)
 		b.add_theme_font_size_override("font_size", 30)
 		b.pressed.connect(Main_go.bind(item[1]))
-		box.add_child(b)
+		if item[1] != "arcade":
+			box.add_child(b)
+			continue
+		# The test mode has a switch beside it, to compare the two kinds of controls.
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		box.add_child(row)
+		b.custom_minimum_size.x = 290
+		b.add_theme_font_size_override("font_size", 25)
+		b.text = "TEST: animated"
+		row.add_child(b)
+		var swap := Button.new()
+		swap.custom_minimum_size = Vector2(140, 80)
+		swap.add_theme_font_size_override("font_size", 20)
+		var label := func(): swap.text = "Controls:\n" + ("BUTTONS" if use_buttons else "FLICKS")
+		label.call()
+		swap.pressed.connect(func():
+			use_buttons = not use_buttons
+			settings.set_value("test", "buttons", use_buttons)
+			settings.save(SETTINGS)
+			label.call())
+		row.add_child(swap)
 	var help := Label.new()
 	help.text = _controls_hint()
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

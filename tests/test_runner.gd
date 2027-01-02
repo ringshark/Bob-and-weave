@@ -115,6 +115,23 @@ func _physics_process(delta: float) -> void:
 		if not _done.has("slips"):
 			_done["slips"] = true
 			main.blue.slipped.connect(func(): _slips += 1)
+	if _test == "slipflick":
+		# The opponent punches at the head; the thumb flicks --early=<seconds> after each one starts.
+		var tick := int(_t * 120) % 150
+		var d: float = (main.blue.get_center() - main.red.get_center()).length()
+		main.blue.move_input = Vector2(0, clampf((d - 1.27) * 3.0, -1, 1))
+		if not _done.has("slips"):
+			_done["slips"] = true
+			main.red.slipped.connect(func(): _slips += 1)
+		if _t > 3.0 and tick == 60:
+			main.blue.throw_punch(int(_t) % 2, 0, 0)
+			_done["thrown"] = _done.get("thrown", 0) + 1
+		if _t > 3.0 and tick == 60 + int(float(main.options.get("early", "0")) * 120):
+			main.touch.slip.emit([Vector2(-1, 0), Vector2(1, 0), Vector2(0, 1), Vector2(0, -1)][int(_t) % 4])
+		if _t + delta >= _quit:
+			print("SLIPFLICK early=%s: slipped %d of %d" % [main.options.get("early", "0"), _slips, _done.get("thrown", 0)])
+	if _test == "buttons":
+		_buttons_script()
 	if _test == "counter" and main.blue:
 		_counter_script()
 	if _test == "spar":
@@ -213,7 +230,7 @@ func _flow_script() -> void:
 func _tap_button(text: String) -> bool:
 	for b in main.find_children("*", "Button", true, false):
 		if b.text == text and not b.disabled and not b.is_queued_for_deletion() and b.is_visible_in_tree() and b.size.x > 0:
-			var at: Vector2 = get_viewport().get_final_transform() * b.get_global_rect().get_center()
+			var at: Vector2 = b.get_global_rect().get_center()
 			_touch(0, at, true)
 			_touch(0, at, false)
 			return true
@@ -329,7 +346,7 @@ func _summary() -> void:
 func _touch(idx: int, pos: Vector2, pressed: bool) -> void:
 	var e := InputEventScreenTouch.new()
 	e.index = idx
-	e.position = pos
+	e.position = get_viewport().get_final_transform() * pos   # game units -> window pixels
 	e.pressed = pressed
 	Input.parse_input_event(e)
 
@@ -337,14 +354,69 @@ func _touch(idx: int, pos: Vector2, pressed: bool) -> void:
 func _drag(idx: int, pos: Vector2) -> void:
 	var e := InputEventScreenDrag.new()
 	e.index = idx
-	e.position = pos
+	e.position = get_viewport().get_final_transform() * pos   # game units -> window pixels
 	Input.parse_input_event(e)
+
+
+## Button controls. Run with --mode=arcade --blueidle --test=buttons --quit=11
+func _buttons_script() -> void:
+	var v: Vector2 = get_viewport().get_visible_rect().size
+	var b: Boxer = main.red
+	var tc: ButtonControls = main.touch
+	tc._px_per_mm = 720.0 / 65.0     # the scale a phone uses, whatever this window is
+	var jab := tc.pad_center("jab")
+	var cross := tc.pad_center("cross")
+	var block := tc.pad_center("block")
+	var left := Vector2(v.x * 0.2, v.y * 0.7)
+	var said := func(what: String): print("buttons: %s -> thrown=%d covering=%s lean=%s move=%s, last punch hand %d target %d" % [what, b.punches_thrown, b.is_covering, str(b._lean.snapped(Vector2.ONE * 0.1)), str(b.move_input.snapped(Vector2.ONE * 0.1)), b.skin._punch, b._arm_target[maxi(b.skin._punch, 0)]])
+	if not _done.has("hits"):
+		_done["hits"] = true
+		b.landed_hit.connect(func(i): print("buttons:    landed on the ", i.zone))
+	var steps := {
+		2.6: func(): _touch(0, left, true); _drag(0, left - Vector2(0, 110)),
+		3.0: func(): said.call("drag up (want move forward)"),
+		3.8: func(): _touch(0, left - Vector2(0, 110), false),
+		3.9: func(): said.call("stopped, then lifted (want no lean)"),
+		4.0: func(): _touch(1, jab, true),
+		4.02: func(): said.call("touched JAB (want 1 thrown, hand 0, target 0)"),
+		4.05: func(): _touch(1, jab, false),
+		4.6: func(): _touch(1, cross, true),
+		4.64: func(): _drag(1, cross + Vector2(2, 20)),
+		4.68: func(): _drag(1, cross + Vector2(4, 50)),
+		4.70: func(): said.call("CROSS swiped down (want 2 thrown, hand 1, target 1)"),
+		4.8: func(): _touch(1, cross + Vector2(4, 50), false),
+		5.6: func(): _touch(1, jab, true),
+		5.68: func(): _touch(1, jab, false); _touch(2, cross, true),
+		5.75: func(): _touch(2, cross, false),
+		6.1: func(): said.call("quick JAB, CROSS (want 4 thrown)"),
+		6.8: func(): _touch(1, block, true),
+		7.0: func(): said.call("holding BLOCK (want covering)"),
+		7.1: func(): _drag(1, block.lerp(jab, 0.5)),
+		7.14: func(): _drag(1, jab),
+		7.18: func(): said.call("slid from BLOCK onto JAB (want 5 thrown, not covering)"),
+		7.3: func(): _touch(1, jab, false),
+	}
+	var flicks := [["left", Vector2(-1, 0)], ["right", Vector2(1, 0)], ["up", Vector2(0, -1)], ["down", Vector2(0, 1)]]
+	for i in 4:
+		var at := 8.0 + i * 0.7
+		var d: Vector2 = flicks[i][1]
+		steps[at] = func(): _touch(0, left, true)
+		steps[at + 0.03] = func(): _drag(0, left + d * 30.0)
+		steps[at + 0.06] = func(): _drag(0, left + d * 60.0)
+		steps[at + 0.08] = func(): _touch(0, left + d * 60.0, false)
+		steps[at + 0.25] = func(): said.call("left thumb flicked %s (want a lean)" % flicks[i][0])
+	steps[10.8] = func(): said.call("afterwards (want no lean)")
+	for at in steps:
+		if _t >= at and not _done.has(at):
+			_done[at] = true
+			steps[at].call()
 
 
 func _touch_script() -> void:
 	var v: Vector2 = get_viewport().get_visible_rect().size
 	var b: Boxer = main.red
 	var tc: TouchControls = main.touch
+	tc._px_per_mm = 720.0 / 65.0     # the scale a phone uses, whatever this window is
 	var pad: Vector2 = tc._cover_pad_center()
 	var steps := {
 		3.0: func(): _touch(0, Vector2(v.x * 0.2, v.y * 0.7), true),
